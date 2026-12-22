@@ -24,6 +24,7 @@ classifiers = [
     'Programming Language :: Python :: 3.11',
     'Programming Language :: Python :: 3.12',
     'Programming Language :: Python :: 3.13',
+    'Programming Language :: Python :: 3.14',
     'Topic :: Documentation',
     'Topic :: Software Development :: Code Generators',
     'Topic :: Software Development :: Documentation',
@@ -39,7 +40,6 @@ dependencies = [
     'tomli; python_version < "3.11"', # 3.11+ uses the stdlib tomllib
     'schema != 0.7.5',
     'requests',
-    'trieregex',
     'colorama',
 ]
 dynamic = ['version', 'readme']
@@ -50,6 +50,7 @@ dev = [
     'pytest',
     'ruff == 0.15.14',
     'pyright == 1.1.409',
+    'pre-commit',
     'beautifulsoup4 == 4.13.3',
     'lxml-stubs == 0.5.1',
 ]

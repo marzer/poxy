@@ -20,8 +20,11 @@ Requires doxygen on PATH; skipped automatically when it isn't found.
 import difflib
 import shutil
 
+import bs4
 import pytest
 from utils import TESTS_ROOT, doxygen_available, enumerate_test_projects, produce_outputs, run_poxy
+
+from poxy.mdfilter import SENTINEL_LINK
 
 pytestmark = pytest.mark.skipif(not doxygen_available(), reason='doxygen not found on PATH')
 
@@ -152,6 +155,29 @@ def test_blog_posts_sharing_a_heading_do_not_collide(tmp_path):
     assert 'id="blog_2026_01_02_beta_introduction"' in beta
 
 
+def test_the_page_order_does_not_depend_on_the_temp_directory(tmp_path):
+    work = tmp_path / 'm_work'
+    (work / 'src').mkdir(parents=True)
+    (work / 'src' / 'pages.dox').write_text('/** @page zebra Zebra\n\nZ.\n*/\n\n/** @page apple Apple\n\nA.\n*/\n')
+    (work / 'CHANGELOG.md').write_text('# Changelog\n\nProse.\n')
+    (work / 'poxy.toml').write_text(
+        "name = 'Order'\nchangelog = 'CHANGELOG.md'\n\n[pages.upstream]\nurl = 'https://example.com'\n\n"
+        "[sources]\nrecursive_paths = './src'\nstrip_paths = '.'\n"
+    )
+
+    outputs = []
+    for temp_dir in ('a_temp', 'z_temp'):  # sorts before the sources, sorts after the sources
+        run_poxy(work, '--noassets', '--html', '--no-xml', '--temp-dir', tmp_path / temp_dir)
+        files = ('pages.html', 'searchdata-v2.js', 'Order.tagfile.xml')
+        outputs.append({name: (work / 'html' / name).read_text(encoding='utf-8') for name in files})
+    assert outputs[0] == outputs[1]
+
+    page = bs4.BeautifulSoup(outputs[0]['pages.html'], 'html.parser')
+    assert page.article is not None
+    links = [a['href'] for a in page.article('a', class_='m-doc') if isinstance(a, bs4.Tag)]
+    assert links == ['zebra.html', 'apple.html', 'poxy_changelog.html', 'upstream.html']
+
+
 def test_blog_drafts_are_excluded_unless_requested(tmp_path):
     """A draft must emit no page at all, which a golden diff cannot assert."""
     work = tmp_path / 'work'
@@ -163,3 +189,102 @@ def test_blog_drafts_are_excluded_unless_requested(tmp_path):
 
     run_poxy(work, '--noassets', '--html', '--no-xml', '--drafts')
     assert draft.is_file()
+
+
+@pytest.fixture(scope='module')
+def _site(tmp_path_factory):
+    """one build that covers the output a golden diff does not check"""
+    work = tmp_path_factory.mktemp('site')
+    (work / 'src').mkdir()
+    (work / 'src' / 'w.h').write_text(
+        '/// @file\n/// @brief x\n#pragma once\n\n/// @brief A widget with a [list].\nstruct widget { int v; };\n'
+    )
+    (work / 'blog').mkdir()
+    (work / 'blog' / '2026-01-15_public.md').write_text(
+        '# Public\n\nProse.\n\n## Links [h](/heading)\n\n'
+        '[**a** `b`](/a_b "title") [c][ref] [d](.clang-format) [e](/) [f](//example.com/f)\n\n'
+        '| table |\n|---|\n| [g](/table) |\n\n    [code](/code)\n\n[ref]: /ref\n'
+    )
+    (work / 'blog' / '2026-01-16_secret.md').write_text('+++\ndraft = true\n+++\n\n# Secret\n\nUnreleased.\n')
+    (work / 'README.md').write_text(
+        '# Site\n\nCaf&#xE9;e &#8212; `&#8212;` [other](/other/index.html)\n\n@python\n# comment\n@endpython\n',
+        encoding='utf-8',
+    )
+    (work / 'lists.md').write_text(
+        '# Lists {#lists}\n\n@see\n\n-   widget\n-   widget::v\n\nBetween.\n\n@note\n\n1. one\n2. two\n\nAfter.\n'
+    )
+    (work / 'verify.html').write_text('google-site-verification: verify.html')
+    (work / 'poxy.toml').write_text(
+        "name = 'A/B'\n"
+        "description = 'say \"hi\" to C:\\Users'\n"
+        "site_url = 'https://example.com'\n"
+        "extra_files = ['verify.html']\n"
+        "main_page = 'README.md'\n"
+        "[sources]\nrecursive_paths = ['.']\nstrip_paths = ['.']\n"
+    )
+    run_poxy(work, '--noassets', '--html', '--no-xml')
+    return work / 'html'
+
+
+def test_the_feed_link_works_on_every_page(_site):
+    assert (_site / 'feed.xml').is_file()
+    pages = [f for f in _site.glob('*.html') if '<article>' in f.read_text(encoding='utf-8')]
+    assert pages
+    for page in pages:
+        assert '<a href="feed.xml" type="application/rss+xml">Feed</a>' in page.read_text(encoding='utf-8'), page.name
+
+
+def test_an_html_file_in_extra_files_is_copied_verbatim(_site):
+    assert (_site / 'verify.html').read_text() == 'google-site-verification: verify.html'
+
+
+def test_a_draft_in_a_recursive_source_path_is_not_built(_site):
+    for page in _site.glob('*.html'):
+        assert 'Unreleased' not in page.read_text(encoding='utf-8'), page.name
+
+
+def test_the_description_meta_tag(_site):
+    page = bs4.BeautifulSoup((_site / 'index.html').read_text(encoding='utf-8'), 'html.parser')
+    tag = page.find('meta', attrs={'name': 'description'})
+    assert isinstance(tag, bs4.Tag) and tag['content'] == 'say "hi" to C:\\Users'
+
+
+def test_the_tagfile_of_a_project_with_a_slash_in_its_name(_site):
+    assert (_site / 'A_B.tagfile.xml').is_file()
+
+
+def test_main_page_markdown(_site):
+    page = bs4.BeautifulSoup((_site / 'index.html').read_text(encoding='utf-8'), 'html.parser')
+    article = page.article
+    assert article is not None
+    paragraph = article('p')[-1]
+    assert isinstance(paragraph, bs4.Tag)
+    assert paragraph.get_text() == 'Caf\xe9e \N{EM DASH} &#8212; other'
+    assert paragraph.a is not None and paragraph.a['href'] == '/other/index.html'
+    assert article.pre is not None and article.pre.get_text() == '# comment'
+
+
+def test_links_relative_to_the_website_root(_site):
+    page = bs4.BeautifulSoup((_site / 'blog_2026_01_15_public.html').read_text(encoding='utf-8'), 'html.parser')
+    assert page.article is not None
+    links = {' '.join(a.get_text().split()): a['href'] for a in page.article('a') if isinstance(a, bs4.Tag)}
+    expected = {'a b': '/a_b', 'c': '/ref', 'd': '.clang-format', 'e': '/', 'f': '//example.com/f', 'g': '/table'}
+    assert {text: links.get(text) for text in expected} == expected
+    assert page.article.pre is not None and page.article.pre.get_text().strip() == '[code](/code)'
+    for file in _site.rglob('*.html'):
+        assert SENTINEL_LINK not in file.read_text(encoding='utf-8'), file.name
+
+
+def test_a_list_after_a_bare_block_command_and_a_blank_line_is_in_the_block(_site):
+    page = bs4.BeautifulSoup((_site / 'lists.html').read_text(encoding='utf-8'), 'html.parser')
+    assert page.article is not None
+    blocks = [block for block in page.article('aside') if isinstance(block, bs4.Tag)]
+    assert [[item.get_text().strip() for item in block('li')] for block in blocks] == [
+        ['widget', 'widget::v'],
+        ['one', 'two'],
+    ]
+    assert [p.get_text() for p in page.article('p')] == ['Between.', 'After.']
+
+
+def test_a_bracketed_word_in_a_comment_is_not_a_tag(_site):
+    assert 'with a [list].' in (_site / 'structwidget.html').read_text(encoding='utf-8')

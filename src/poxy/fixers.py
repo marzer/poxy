@@ -12,10 +12,9 @@ import typing
 from typing import Union
 
 from bs4.element import NavigableString, Tag
-from trieregex import TrieRegEx
 
 from . import blog, soup
-from .mdfilter import SENTINEL_AMP, SENTINEL_AT, SENTINEL_HEX, slugify
+from .mdfilter import restore_entities, slugify
 from .pipeline.fixups import DEDUCED_AUTO_RETURN_TYPE, SECTION_TITLE_CODE_BEGIN, SECTION_TITLE_CODE_END
 from .project import Context
 from .svg import SVG
@@ -42,7 +41,7 @@ class PlainTextFixer:
 
 # yapf: disable
 
-PAIRED_TAGS = TrieRegEx(
+PAIRED_TAG_NAMES = regex_trie(
     r'aside',
     r'code',
     r'div',
@@ -66,18 +65,19 @@ PAIRED_TAGS = TrieRegEx(
     r'u',
     r'ul',
 )
-PAIRED_TAGS = PAIRED_TAGS.regex()
 PAIRED_TAGS = re.compile(
     r'\[\s*'
-    + rf'({PAIRED_TAGS})\s*'  # group 1: tag name
+    + rf'({PAIRED_TAG_NAMES})(?=[\s\]])\s*'  # group 1: tag name
     + r'([^\]]*?)\s*'  # group 2: tag attributes
     + r'\]'
     + r'(.*?)'  # group 3: tag content
     + r'\[\s*/\s*\1\s*\]',  # closer
     re.I | re.S,
 )
+# a closer can be split between two strings
+PAIRED_TAG_CLOSER_START = re.compile(r'\[\s*(?:/|\Z)')
 
-SINGLE_TAGS = TrieRegEx(
+SINGLE_TAG_NAMES = regex_trie(
     r'add_class',
     r'add_parent_class',
     r'add_parent_parent_class',
@@ -111,10 +111,9 @@ SINGLE_TAGS = TrieRegEx(
     r'set_parent_name',
     r'ul',
 )
-SINGLE_TAGS = SINGLE_TAGS.regex()
 SINGLE_TAGS = re.compile(
     r'\[\s*'
-    + rf'({SINGLE_TAGS})\s*'  # group 1: tag name
+    + rf'({SINGLE_TAG_NAMES})(?=[\s\]])\s*'  # group 1: tag name
     + r'([^\]]*?)\s*'  # group 2: tag attributes
     + r'\]',
     re.I | re.S,
@@ -122,7 +121,7 @@ SINGLE_TAGS = re.compile(
 
 # yapf: enable
 
-TAG_PARENTS = TrieRegEx(
+TAG_PARENT_NAMES = regex_trie(
     r'dd',
     r'p',
     r'h1',
@@ -141,8 +140,7 @@ TAG_PARENTS = TrieRegEx(
     r'u',
     r'b',
 )
-TAG_PARENTS = TAG_PARENTS.regex()
-TAG_PARENTS = re.compile(rf'^{TAG_PARENTS}$', re.I)
+TAG_PARENTS = re.compile(rf'^{TAG_PARENT_NAMES}$', re.I)
 
 TAG_DISALLOWED_PARENTS = (r'code', r'pre')
 
@@ -209,6 +207,45 @@ class CustomTags(HTMLFixer):
         else:
             return rf'<{tag_name}{rf" {tag_attrs}" if tag_attrs else ""}>'
 
+    @classmethod
+    def __outermost_parents(cls, nodes: list) -> list[Tag]:
+        # a match in a nested tag is always a match in the outermost one too
+        parents = []
+        pending = [*reversed(nodes)]
+        while pending:
+            node = pending.pop()
+            if not isinstance(node, Tag) or not node.contents:
+                continue
+            if TAG_PARENTS.search(node.name):
+                parents.append(node)
+            elif node.name not in TAG_DISALLOWED_PARENTS:
+                pending += reversed(node.contents)
+        return parents
+
+    @classmethod
+    def __has_closer(cls, tag: Tag) -> bool:
+        for node in tag.self_and_descendants:
+            if isinstance(node, NavigableString):
+                if PAIRED_TAG_CLOSER_START.search(node):
+                    return True
+            elif isinstance(node, Tag):
+                for value in node.attrs.values():
+                    values = value if isinstance(value, list) else (value,)
+                    if any(PAIRED_TAG_CLOSER_START.search(str(v)) for v in values):
+                        return True
+        return False
+
+    @classmethod
+    def __single_tag_strings(cls, article_content: Tag) -> list[NavigableString]:
+        strings = []
+        for tag in article_content.descendants:
+            if not isinstance(tag, Tag) or not TAG_PARENTS.search(tag.name):
+                continue
+            matches = [s for s in tag.contents if isinstance(s, NavigableString) and SINGLE_TAGS.search(s)]
+            if matches and soup.find_parent(tag, TAG_DISALLOWED_PARENTS, article_content) is None:
+                strings += matches
+        return strings
+
     def __call__(self, context: Context, doc: soup.HTMLDocument, path: Path):
         if doc.article_content is None:
             return False
@@ -216,91 +253,76 @@ class CustomTags(HTMLFixer):
 
         changed = False
 
-        def get_candidate_tags() -> list[Tag]:
-            tags = [
-                tag for tag in article_content.find_all(typing.cast(re.Pattern, TAG_PARENTS)) if isinstance(tag, Tag)
-            ]
-            tags = [tag for tag in tags if not tag.decomposed and len(tag.contents)]
-            tags = [tag for tag in tags if soup.find_parent(tag, TAG_DISALLOWED_PARENTS, article_content) is None]
-            return tags
-
         # paired tags
-        changed_this_pass = True
-        while changed_this_pass:
-            changed_this_pass = False
-            for tag in get_candidate_tags():
-                replacer = RegexReplacer(
-                    PAIRED_TAGS, lambda m, out: self.__paired_tags_substitute(m, out, context), str(tag)
-                )
-                if replacer:
-                    changed_this_pass = True
-                    soup.replace_tag(tag, str(replacer))
-                    break
-            if changed_this_pass:
-                doc.smooth()
+        pending = self.__outermost_parents(article_content.contents)
+        while pending:
+            tag = pending.pop(0)
+            if not self.__has_closer(tag):
+                continue
+            replacer = RegexReplacer(
+                PAIRED_TAGS, lambda m, out: self.__paired_tags_substitute(m, out, context), str(tag)
+            )
+            if replacer:
+                pending = self.__outermost_parents(soup.replace_tag(tag, str(replacer))) + pending
                 changed = True
+        if changed:
+            doc.smooth()
 
         # single tags
-        changed_this_pass = True
-        while changed_this_pass:
-            changed_this_pass = False
-            tags = get_candidate_tags()
-            strings = []
-            for tag in tags:
-                strings += [string for string in tag.children if isinstance(string, NavigableString) and len(string)]
+        while True:
+            strings = self.__single_tag_strings(article_content)
+            if not strings:
+                break
             for string in strings:
                 replacer = RegexReplacer(
                     SINGLE_TAGS, lambda m, out: self.__single_tags_substitute(m, out, context), str(string)
                 )
-                if replacer:
-                    changed_this_pass = True
-                    parent = string.parent
-                    new_tags = soup.replace_tag(string, str(replacer))
-                    if parent is not None and parent.name == 'p' and not len(parent.contents):
-                        parent = parent.parent
-                    for i in range(len(replacer)):  # custom tag handling
-                        key = replacer[i][0]
-                        if key.find(r'parent_') != -1:
-                            if key.find(r'parent_parent') != -1:
-                                key = key.replace(r'parent_parent', r'parent')
-                                if parent is not None:
-                                    parent = parent.parent
-                            if parent is None:
-                                continue
-                            if key in (r'parent_add_class', r'add_parent_class'):
-                                soup.add_class(parent, replacer[i][1])
-                            elif key in (r'parent_remove_class', r'remove_parent_class'):
-                                soup.remove_class(parent, replacer[i][1])
-                            elif key in (r'parent_set_class', r'set_parent_class'):
-                                soup.set_class(parent, replacer[i][1])
-                            elif key in (r'parent_set_name', r'set_parent_name'):
-                                parent.name = replacer[i][1]
-                            elif key in (r'parent_set_id', r'set_parent_id'):
-                                parent['id'] = replacer[i][1]
-                        elif key.find(r'_class') or key.find(r'_name') != -1 or key.find(r'_id') != -1:
-                            target = None
-                            if len(new_tags) == 1:
-                                target = new_tags[0]
-                            elif not new_tags:
-                                target = parent
-                            if target is not None and isinstance(target, NavigableString):
+                parent = string.parent
+                new_tags = soup.replace_tag(string, str(replacer))
+                if parent is not None and parent.name == 'p' and not len(parent.contents):
+                    parent = parent.parent
+                for i in range(len(replacer)):  # custom tag handling
+                    key = replacer[i][0]
+                    if key.find(r'parent_') != -1:
+                        target = parent
+                        if key.find(r'parent_parent') != -1:
+                            key = key.replace(r'parent_parent', r'parent')
+                            if target is not None:
                                 target = target.parent
-                            if not target or not isinstance(target, Tag):
-                                continue
-                            if key == r'add_class':
-                                soup.add_class(target, replacer[i][1])
-                            elif key == r'remove_class':
-                                soup.remove_class(target, replacer[i][1])
-                            elif key == r'set_class':
-                                soup.set_class(target, replacer[i][1])
-                            elif key == r'set_name':
-                                target.name = replacer[i][1]
-                            elif key == r'set_id':
-                                target['id'] = replacer[i][1]
-                    continue
-            if changed_this_pass:
-                doc.smooth()
-                changed = True
+                        if target is None:
+                            continue
+                        if key in (r'parent_add_class', r'add_parent_class'):
+                            soup.add_class(target, replacer[i][1])
+                        elif key in (r'parent_remove_class', r'remove_parent_class'):
+                            soup.remove_class(target, replacer[i][1])
+                        elif key in (r'parent_set_class', r'set_parent_class'):
+                            soup.set_class(target, replacer[i][1])
+                        elif key in (r'parent_set_name', r'set_parent_name'):
+                            target.name = replacer[i][1]
+                        elif key in (r'parent_set_id', r'set_parent_id'):
+                            target['id'] = replacer[i][1]
+                    elif key.find(r'_class') or key.find(r'_name') != -1 or key.find(r'_id') != -1:
+                        target = None
+                        if len(new_tags) == 1:
+                            target = new_tags[0]
+                        elif not new_tags:
+                            target = parent
+                        if target is not None and isinstance(target, NavigableString):
+                            target = target.parent
+                        if not target or not isinstance(target, Tag):
+                            continue
+                        if key == r'add_class':
+                            soup.add_class(target, replacer[i][1])
+                        elif key == r'remove_class':
+                            soup.remove_class(target, replacer[i][1])
+                        elif key == r'set_class':
+                            soup.set_class(target, replacer[i][1])
+                        elif key == r'set_name':
+                            target.name = replacer[i][1]
+                        elif key == r'set_id':
+                            target['id'] = replacer[i][1]
+            doc.smooth()
+            changed = True
 
         return changed
 
@@ -417,99 +439,6 @@ class TabBlocks(HTMLFixer):
         return changed
 
 
-class _CPPModifiersBase(HTMLFixer):
-    '''
-    Base type for modifier parsing fixers.
-    '''
-
-    _modifierRegex = r"defaulted|noexcept|constexpr|(?:pure )?virtual|protected|__(?:(?:vector|std|fast)call|cdecl)"
-    _modifierClasses = {
-        "defaulted": "m-info",
-        "noexcept": "m-success",
-        "constexpr": "m-primary",
-        "pure virtual": "m-warning",
-        "virtual": "m-warning",
-        "protected": "m-warning",
-        "__vectorcall": "m-special",
-        "__stdcall": "m-special",
-        "__fastcall": "m-special",
-        "__cdecl": "m-special",
-    }
-
-
-class CPPModifiers1(_CPPModifiersBase):
-    '''
-    Fixes improperly-parsed modifiers on function signatures in the various 'detail view' sections.
-    '''
-
-    __expression = re.compile(rf'(\s+)({_CPPModifiersBase._modifierRegex})(\s+)')
-    __sections = ('pub-static-methods', 'pub-methods', 'friends', 'func-members')
-
-    @classmethod
-    def __substitute(cls, m, out):
-        return f'{m[1]}<span class="poxy-injected m-label m-flat {cls._modifierClasses[m[2]]}">{m[2]}</span>{m[3]}'
-
-    def __call__(self, context: Context, doc: soup.HTMLDocument, path: Path):
-        if doc.article_content is None:
-            return False
-        changed = False
-        for sect in self.__sections:
-            tags = doc.find_all_from_sections('dt', select='span.m-doc-wrap', section=sect)
-            for tag in tags:
-                replacer = RegexReplacer(self.__expression, self.__substitute, str(tag))
-                if replacer:
-                    changed = True
-                    soup.replace_tag(tag, str(replacer))
-        return changed
-
-
-class CPPModifiers2(_CPPModifiersBase):
-    '''
-    Fixes improperly-parsed modifiers on function signatures in the 'Function documentation' section.
-    '''
-
-    __expression = re.compile(rf'\s+({_CPPModifiersBase._modifierRegex})\s+')
-
-    @classmethod
-    def __substitute(cls, m, matches):
-        matches.append(m[1])
-        return ' '
-
-    def __call__(self, context: Context, doc: soup.HTMLDocument, path: Path):
-        if doc.article_content is None:
-            return False
-        changed = False
-        sections = doc.find_all_from_sections(section=False)  # all sections without an id
-        section = None
-        for s in sections:
-            if str(s.h2.string) == 'Function documentation':
-                section = s
-                break
-        if section is not None:
-            funcs = section(id=True)
-            funcs = [f.find('h3') for f in funcs]
-            for f in funcs:
-                bumper = f.select_one('span.m-doc-wrap-bumper')
-                end = f.select_one('span.m-doc-wrap').contents
-                end = end[len(end) - 1]
-                matches = []
-                bumperContent = self.__expression.sub(lambda m: self.__substitute(m, matches), str(bumper))
-                if matches:
-                    changed = True
-                    soup.replace_tag(bumper, bumperContent)
-                    lastInserted = end.find('span')
-                    for match in matches:
-                        lastInserted = doc.new_tag(
-                            'span',
-                            parent=end,
-                            string=match,
-                            class_=f'poxy-injected m-label {self._modifierClasses[match]}',
-                            before=lastInserted,
-                        )
-                        lastInserted.insert_after(' ')
-        return changed
-
-
 class StripIncludes(HTMLFixer):
     '''
     Strips #include <paths/to/headers.h> based on context.sources.strip_includes.
@@ -535,8 +464,7 @@ class StripIncludes(HTMLFixer):
                 if len(text) == len(strip):
                     soup.destroy_node(include_div)
                 else:
-                    anchor.contents.clear()
-                    anchor.contents.append(NavigableString(rf'<{text[len(strip) :]}>'))
+                    anchor.string = rf'<{text[len(strip) :]}>'
                 changed = True
                 break
         return changed
@@ -882,23 +810,25 @@ class CodeBlocks(HTMLFixer):
 
         return False
 
+    @classmethod
+    def __spans(cls, code_block: Tag, classes) -> list[Tag]:
+        return [span for span in soup.find_tags(code_block, r'span', classes) if span.string is not None]
+
     def __call__(self, context: Context, doc: soup.HTMLDocument, path: Path):
         changed = False
         assert doc.body is not None
         body = doc.body
 
         # fix up syntax highlighting
-        code_blocks = body(('pre', 'code'), class_='m-code')
+        code_blocks = soup.find_tags(body, ('pre', 'code'), 'm-code')
         changed_this_pass = True
         while changed_this_pass:
             changed_this_pass = False
             for code_block in code_blocks:
-                if not isinstance(code_block, Tag):
-                    continue
                 changed_this_block = False
 
                 # c-style multi-line comments (doxygen butchers them)
-                mlc_open = code_block.find('span', class_='o', string='/!*')
+                mlc_open = next((s for s in self.__spans(code_block, r'o') if s.string == '/!*'), None)
                 while isinstance(mlc_open, Tag):
                     mlc_close = mlc_open.find_next_sibling('span', class_='o', string='*!/')
                     if not isinstance(mlc_close, Tag):
@@ -927,22 +857,19 @@ class CodeBlocks(HTMLFixer):
                     mlc_open = next_open
 
                 # macros
-                spans = code_block(r'span', class_=self.__compound_classes, string=True)
-                for span in spans:
-                    if not isinstance(span, Tag):
-                        continue
+                for span in self.__spans(code_block, self.__compound_classes):
                     if typing.cast(typing.Any, context.code_blocks).macros.fullmatch(span.get_text()):
                         soup.set_class(span, r'fm')  # Name.Function.Magic
                         changed_this_block = True
 
                 if 1:
                     # collect all names and glom them all together as compound names
-                    spans = code_block(r'span', class_=self.__compound_starter_classes, string=True)
+                    spans = self.__spans(code_block, self.__compound_starter_classes)
                     compound_names = []
                     compound_name_evaluated_tags = set()
                     for i in range(0, len(spans)):
                         current = spans[i]
-                        if not isinstance(current, Tag) or id(current) in compound_name_evaluated_tags:
+                        if id(current) in compound_name_evaluated_tags:
                             continue
 
                         compound_name_evaluated_tags.add(id(current))
@@ -963,7 +890,6 @@ class CodeBlocks(HTMLFixer):
                             compound_name_evaluated_tags.add(id(current))
 
                         current = spans[i]
-                        assert isinstance(current, Tag)
                         while True:
                             nxt = current.next_sibling
                             if nxt is None or not isinstance(nxt, Tag):
@@ -995,11 +921,8 @@ class CodeBlocks(HTMLFixer):
 
                 # functions:
                 if 1:
-                    spans = code_block(r'span', class_=(r'n', r'nc'), string=True)
-                    for func in spans:
-                        if not isinstance(func, Tag) or func.string is None:
-                            continue
-                        if not self.__func_name.fullmatch(func.string):
+                    for func in self.__spans(code_block, (r'n', r'nc')):
+                        if func.string is None or not self.__func_name.fullmatch(func.string):
                             continue
                         bracket = func.next_sibling
                         if bracket is None or not isinstance(bracket, Tag):
@@ -1015,10 +938,7 @@ class CodeBlocks(HTMLFixer):
                         changed_this_block = True
 
                 # keywords
-                spans = code_block(r'span', class_=self.__compound_classes, string=True)
-                for span in spans:
-                    if not isinstance(span, Tag):
-                        continue
+                for span in self.__spans(code_block, self.__compound_classes):
                     if span.string in self.__keywords:
                         soup.set_class(span, r'k')  # Keyword
                         changed_this_block = True
@@ -1029,13 +949,11 @@ class CodeBlocks(HTMLFixer):
             changed = changed or changed_this_pass
 
         # fix doxygen butchering code blocks as inline nonsense
-        code_blocks = body('code', class_=('m-code', 'm-console'))
+        code_blocks = soup.find_tags(body, 'code', ('m-code', 'm-console'))
         changed_this_pass = True
         while changed_this_pass:
             changed_this_pass = False
             for code_block in code_blocks:
-                if not isinstance(code_block, Tag):
-                    continue
                 parent = code_block.parent
                 if (
                     parent is None
@@ -1048,9 +966,7 @@ class CodeBlocks(HTMLFixer):
                 code_block.name = 'pre'
                 parent.insert_before(code_block.extract())
                 parent.smooth()
-                if not parent.contents or (
-                    len(parent.contents) == 1 and typing.cast(typing.Any, parent.contents[0]).string.strip() == ''
-                ):
+                if not parent.contents or (parent.string is not None and not parent.string.strip()):
                     soup.destroy_node(parent)
             changed = changed or changed_this_pass
 
@@ -1064,10 +980,52 @@ class AutoDocLinks(HTMLFixer):
 
     __allowedNames = ('dd', 'p', 'dt', 'h3', 'td', 'div', 'figcaption')
 
+    def __init__(self):
+        self.__memo = {}  # the same few strings occur on every page
+        self.__with_groups = None
+
+    @staticmethod
+    def __non_empty_matches(expr: re.Pattern, text: str) -> typing.Iterator[re.Match]:
+        # an empty match consumes no text and would match again forever
+        return (m for m in expr.finditer(text) if m[0])
+
+    def __matches(self, context: Context, text: str, full=False) -> tuple[tuple[int, re.Pattern, str], ...]:
+        '''
+        Returns the (index, expression, uri) of each autolink that matches the text, in order.
+        '''
+        key = (text, full)
+        if key not in self.__memo:
+
+            def matches(expr: re.Pattern) -> bool:
+                if full:
+                    return bool(text) and expr.fullmatch(text) is not None
+                return any(self.__non_empty_matches(expr, text))
+
+            # autolink keys are compiled to patterns by the time this fixer runs
+            autolinks = typing.cast(typing.Sequence[tuple[re.Pattern, str]], context.autolinks)
+            if self.__with_groups is None:
+                self.__with_groups = [(i, e, uri) for i, (e, uri) in enumerate(autolinks) if e.groups]
+            assert context.any_groupless_autolink is not None
+            candidates = self.__with_groups
+            if matches(context.any_groupless_autolink):
+                candidates = ((i, e, uri) for i, (e, uri) in enumerate(autolinks))
+            self.__memo[key] = tuple(c for c in candidates if matches(c[1]))
+        return self.__memo[key]
+
     @classmethod
-    def __substitute(cls, m, uri):
+    def __link_matches(cls, expr: re.Pattern, uri: str, text: str) -> str:
+        '''
+        Returns the text as HTML, with each match of the expression linked to the uri.
+        '''
         external = uri.startswith('http')
-        return rf'''<a href="{uri}" class="m-doc poxy-injected{' poxy-external' if external else ''}"{' target="_blank"' if external else ''}>{m[0]}</a>'''
+        opener = rf'''<a href="{uri}" class="m-doc poxy-injected{' poxy-external' if external else ''}"{' target="_blank"' if external else ''}>'''
+        parts = []
+        end = 0
+        for m in cls.__non_empty_matches(expr, text):
+            parts += (html.escape(text[end : m.start()], quote=False), opener, html.escape(m[0], quote=False), '</a>')
+            end = m.end()
+        parts.append(html.escape(text[end:], quote=False))
+        return ''.join(parts)
 
     def __call__(self, context: Context, doc: soup.HTMLDocument, path: Path):
         if doc.article_content is None:
@@ -1077,26 +1035,9 @@ class AutoDocLinks(HTMLFixer):
 
         # first check all existing doc links to make sure they aren't erroneously linked to the wrong thing
         if 1:
-
-            def m_doc_anchor_tags(tag):
-                return (
-                    tag.name == 'a'
-                    and tag.has_attr('class')
-                    and ('m-doc' in tag['class'])  # or 'm-doc-self' in tag['class'])
-                    and (tag.string is not None or tag.strings is not None)
-                )
-
-            existing_doc_links = doc.article_content.find_all(m_doc_anchor_tags)
-            for link in existing_doc_links:
-                if not isinstance(link, Tag):
-                    continue
-                done = False
+            for link in soup.find_tags(doc.article_content, 'a', 'm-doc'):
                 s = link.get_text()
-                for expr, uri in context.autolinks:
-                    # check that it's a match for the replacement expression
-                    # (autolink keys are compiled to patterns by the time this fixer runs)
-                    if not typing.cast(re.Pattern, expr).fullmatch(s):
-                        continue
+                for _, _, uri in self.__matches(context, s, full=True):
                     # check the existing href against the target first
                     if link.has_attr('href'):
                         href = str(link['href'])
@@ -1111,11 +1052,8 @@ class AutoDocLinks(HTMLFixer):
                     soup.set_class(link, ['m-doc', 'poxy-injected'])
                     if uri.startswith('http'):
                         soup.add_class(link, 'poxy-external')
-                    done = True
                     changed = True
                     break
-                if done:
-                    continue
 
         # now search the document for any other potential links
         if 1:
@@ -1126,34 +1064,25 @@ class AutoDocLinks(HTMLFixer):
             )
             strings = []
             for tag in tags:
-                strings = strings + soup.string_descendants(tag, lambda t: soup.find_parent(t, 'a', tag) is None)
-            strings = [s for s in strings if s.parent is not None]
-            for expr, uri in context.autolinks:
-                if uri == path.name:  # don't create unnecessary self-links
-                    continue
-                i = 0
-                while i < len(strings):
-                    string = strings[i]
-                    parent = string.parent
-                    replacer = RegexReplacer(
-                        expr, lambda m, out: self.__substitute(m, uri), html.escape(str(string), quote=False)
-                    )
-                    if replacer:
-                        repl_str = str(replacer)
-                        begins_with_ws = len(repl_str) > 0 and repl_str[:1].isspace()
-                        new_tags = soup.replace_tag(string, repl_str)
-                        first_new = new_tags[0]
-                        first_string = first_new.string
-                        if begins_with_ws and first_string is not None and not first_string[:1].isspace():
-                            first_new.insert_before(' ')
-                        changed = True
-                        del strings[i]
-                        for tag in new_tags:
-                            strings = strings + soup.string_descendants(
-                                tag, lambda t: soup.find_parent(t, 'a', parent) is None
-                            )
+                strings += soup.strings_outside(tag, 'a')
+            pending = [(s, 0) for s in strings if s.parent is not None]
+            while pending:
+                string, first_index = pending.pop()
+                text = str(string)
+                for index, expr, uri in self.__matches(context, text):
+                    if index < first_index or uri == path.name:  # don't create unnecessary self-links
                         continue
-                    i = i + 1
+                    linked = self.__link_matches(expr, uri, text)
+                    new_tags = soup.replace_tag(string, linked)
+                    first_new = new_tags[0]
+                    first_string = first_new.string
+                    if linked[:1].isspace() and first_string is not None and not first_string[:1].isspace():
+                        first_new.insert_before(' ')
+                    changed = True
+                    # the text around the new links can still match this autolink and the ones after it
+                    for tag in new_tags:
+                        pending += [(s, index) for s in soup.strings_outside(tag, 'a')]
+                    break
         return changed
 
 
@@ -1164,7 +1093,8 @@ class Links(HTMLFixer):
 
     __external_href = re.compile(r'^(?:https?|s?ftp|mailto)[:].+$', re.I)
     __internal_doc_id = re.compile(r'^[a-fA-F0-9]+$')
-    __local_href = re.compile(r'^([-/_a-zA-Z0-9]+\.[a-zA-Z]+)(?:#(.*))?$')
+    # a leading slash is the root of the website, which can be above the output directory
+    __local_href = re.compile(r'^([-_a-zA-Z0-9][-/_a-zA-Z0-9]*\.[a-zA-Z]+)(?:#(.*))?$')
     __godbolt = re.compile(r'^\s*(?:https?[:]//)?(?:www[.])?godbolt[.]org/z/.+?$', re.I)
     __cppreference = re.compile(r'^\s*(?:https?[:]//)?(?:[a-z]+[.])?cppreference[.]com/.*$', re.I)
     __named_req = re.compile(r'^\s*(?:https?[:]//)?(?:[a-z]+[.])?cppreference[.]com/.+?/named_req/.+?$', re.I)
@@ -1174,7 +1104,7 @@ class Links(HTMLFixer):
         assert doc.body is not None
         body = doc.body
 
-        elems_with_ids = [e for e in body(id=True) if isinstance(e, Tag) and e['id'] is not None and len(e['id'])]
+        elems_with_ids = [e for e in body.descendants if isinstance(e, Tag) and e.attrs.get('id')]
         elems_with_ids = {str(e['id']): e for e in elems_with_ids}
 
         # nearest ancestor of start (exclusive of the body boundary) satisfying predicate.
@@ -1188,8 +1118,8 @@ class Links(HTMLFixer):
                 parent = parent.parent
             return None
 
-        for anchor in body('a', href=True):
-            if not isinstance(anchor, Tag):
+        for anchor in soup.find_tags(body, 'a'):
+            if 'href' not in anchor.attrs:
                 continue
             href = str(anchor['href'])
 
@@ -1292,9 +1222,7 @@ class EmptyTags(HTMLFixer):
     def __call__(self, context: Context, doc: soup.HTMLDocument, path: Path):
         changed = False
         assert doc.body is not None
-        for tag in doc.body((r'p', r'span')):
-            if not isinstance(tag, Tag):
-                continue
+        for tag in soup.find_tags(doc.body, (r'p', r'span')):
             if not tag.contents or (
                 len(tag.contents) == 1 and isinstance(tag.contents[0], NavigableString) and not tag.string
             ):
@@ -1377,6 +1305,29 @@ class FixTOC(HTMLFixer):
         return True
 
 
+class RestoreMarkdownSentinels(HTMLFixer):
+    '''
+    Restores the entity and '@' sentinels that were injected before doxygen ran. The sentinels are
+    underscore-free so m.css's add_wbr() leaves them intact.
+    '''
+
+    def __call__(self, context: Context, doc: soup.HTMLDocument, path: Path):
+        assert doc.html is not None
+        changed = False
+        for node in list(doc.html.descendants):
+            if isinstance(node, NavigableString):
+                restored = restore_entities(node)
+                if restored != node:
+                    node.replace_with(type(node)(restored))
+                    changed = True
+            elif isinstance(node, Tag):
+                for key, value in node.attrs.items():
+                    if isinstance(value, str) and (restored := restore_entities(value)) != value:
+                        node[key] = restored
+                        changed = True
+        return changed
+
+
 class Lightbox(HTMLFixer):
     '''
     Wraps content images in a link to the full-size original. poxy.js intercepts the click and shows
@@ -1447,11 +1398,7 @@ class RemoveTemplateNoise(HTMLFixer):
 
     def __call__(self, context: Context, doc: soup.HTMLDocument, path: Path):
         assert doc.article is not None
-        tags = [
-            tag
-            for tag in doc.article.find_all(r'span', class_='m-doc-details-prefix')
-            if isinstance(tag, Tag) and not tag.decomposed
-        ]
+        tags = [tag for tag in doc.article.find_all(r'span', class_='m-doc-details-prefix') if isinstance(tag, Tag)]
         changed = False
         for tag in tags:
             m = re.fullmatch(r'([a-zA-Z_][a-zA-Z_0-9:]*)<.+?>::', tag.get_text())
@@ -1506,23 +1453,6 @@ class MarkdownPages(PlainTextFixer):
         return text
 
 
-class RestoreMarkdownSentinels(PlainTextFixer):
-    '''
-    Restores the entity / '@' sentinels mdfilter.py injects before doxygen runs (so doxygen doesn't mangle
-    them) back into the real characters in the final HTML. Runs on every page; a no-op where no sentinels
-    are present. The sentinels are underscore-free precisely so m.css's add_wbr() leaves them intact, so a
-    plain replacement here is enough.
-    '''
-
-    __hex = re.compile(rf'{SENTINEL_HEX}([a-fA-F0-9]{{2,4}})')
-
-    def __call__(self, context: Context, text: str, path: Path) -> str:
-        text = text.replace(SENTINEL_AMP, r'&amp;')
-        text = text.replace(SENTINEL_AT, r'@')
-        text = self.__hex.sub(r'&#x\1;', text)
-        return text
-
-
 class ReturnTypes(PlainTextFixer):
     '''
     Fixes various issues with function return types
@@ -1540,55 +1470,38 @@ class ReturnTypes(PlainTextFixer):
         # fix missing whitespace between qualifiers
         text = re.sub(
             r'(<span\s+class="m-doc-wrap-bumper"\s*>)(const|volatile|const\s+volatile|volatile\s+const)(<a\s+class="m-doc")',
-            r'\1\2&nbsp;\3',
+            '\\1\\2\u00a0\\3',
             text,
         )
         text = re.sub(
             r'\)((?:\s+(?:const|volatile|mutable|noexcept|&|&&|&amp;|&amp;&amp;))*)\s*-&gt;\s*(const|volatile|const\s+volatile|volatile\s+const)(<a\s+class="m-doc")',
-            r')\1&nbsp;&rarr;&nbsp;\2&nbsp;\3',
+            ')\\1\u00a0\u2192\u00a0\\2\u00a0\\3',
             text,
         )
 
-        # turn -> into &rarr;
+        # turn -> into a right arrow
         text = re.sub(
             r'\)((?:\s+(?:const|volatile|mutable|noexcept|&|&&|&amp;|&amp;&amp;))*)\s+-&gt;',
-            r')\1&nbsp;&rarr;&nbsp;',
+            ')\\1\u00a0\u2192\u00a0',
             text,
         )
 
         return text
 
 
-BUILTIN_LITERALS = TrieRegEx()
-for l in (r'l', r'L'):
-    BUILTIN_LITERALS.add(l)  # long
-    for l2 in (r'l', r'L'):
-        BUILTIN_LITERALS.add(rf'{l}{l2}')  # long long
-        for u in (r'u', r'U'):
-            BUILTIN_LITERALS.add(rf'{u}{l}{l2}')  # unsigned long long
-    for u in (r'u', r'U'):
-        BUILTIN_LITERALS.add(rf'{u}{l}')  # unsigned long
-for f in (r'f', r'F'):
-    BUILTIN_LITERALS.add(f)  # float
-for q in (r'q', r'Q'):
-    BUILTIN_LITERALS.add(f)  # quad
-# std::chrono
-BUILTIN_LITERALS.add(r'd')
-BUILTIN_LITERALS.add(r'h')
-BUILTIN_LITERALS.add(r'min')
-BUILTIN_LITERALS.add(r'ms')
-BUILTIN_LITERALS.add(r'ns')
-BUILTIN_LITERALS.add(r's')
-BUILTIN_LITERALS.add(r'us')
-BUILTIN_LITERALS.add(r'y')
-# std::complex
-BUILTIN_LITERALS.add(r'i')
-BUILTIN_LITERALS.add(r'if')
-BUILTIN_LITERALS.add(r'il')
-# std::string(view)
-BUILTIN_LITERALS.add(r's')
-BUILTIN_LITERALS.add(r'sv')
-BUILTIN_LITERALS = BUILTIN_LITERALS.regex()
+# yapf: disable
+BUILTIN_LITERALS = regex_trie(
+    *(u + l for u in (r'', r'u', r'U') for l in (r'l', r'L', r'll', r'lL', r'Ll', r'LL')),
+    # float, quad
+    r'f', r'F', r'q', r'Q',
+    # std::chrono
+    r'd', r'h', r'min', r'ms', r'ns', r's', r'us', r'y',
+    # std::complex
+    r'i', r'if', r'il',
+    # std::string, std::string_view
+    r's', r'sv',
+)
+# yapf: enable
 
 
 class Pygments(PlainTextFixer):
@@ -1607,14 +1520,14 @@ class Pygments(PlainTextFixer):
 
         # fix numeric UDLs being treated as a separate token
         text = re.sub(
-            rf'<span\s+class="(m[bfhio])"\s*>(.*?)</span><span class="n">((?:_[a-zA-Z0-9_]*)|{BUILTIN_LITERALS})</span>',  #
+            rf'<span\s+class="(m[bfhio])"\s*>([^<]*?)</span><span class="n">((?:_[a-zA-Z0-9_]*)|{BUILTIN_LITERALS})</span>',  #
             r'<span class="\1">\2\3</span>',
             text,
         )
 
         # fix string UDLs being treated as a separate token
         text = re.sub(
-            rf'<span\s+class="s"\s*>(.*?)</span><span class="n">((?:_[a-zA-Z0-9_]*)|{BUILTIN_LITERALS})</span>',  #
+            rf'<span\s+class="s"\s*>([^<]*?)</span><span class="n">((?:_[a-zA-Z0-9_]*)|{BUILTIN_LITERALS})</span>',  #
             r'<span class="s">\1\2</span>',
             text,
         )
@@ -1665,16 +1578,14 @@ class SectionTitleCodeSpans(PlainTextFixer):
 
 def create_all() -> tuple[Union[HTMLFixer, PlainTextFixer], ...]:
 
-    # order matters here!
+    # order matters here! each run of html fixers costs a parse of the page
     return (
-        FixTOC(),  # html
         Pygments(),
+        FixTOC(),  # html
         CodeBlocks(),  # html
         Banner(),  # html
         BlogPosts(),  # html
         Canonical(),  # html
-        CPPModifiers1(),  # html
-        CPPModifiers2(),  # html
         StripIncludes(),  # html
         AutoDocLinks(),  # html
         Links(),  # html
@@ -1682,14 +1593,14 @@ def create_all() -> tuple[Union[HTMLFixer, PlainTextFixer], ...]:
         TabBlocks(),  # html
         RemoveTemplateNoise(),  # html
         EmptyTags(),  # html
+        RestoreMarkdownSentinels(),  # html
+        Lightbox(),  # html
+        InjectSVGs(),  # html
         ImplementationDetails(),
         SectionTitleCodeSpans(),
         MarkdownPages(),
-        RestoreMarkdownSentinels(),
         InstallSearchShim(),
         ReturnTypes(),
-        Lightbox(),  # html
-        InjectSVGs(),  # html
     )
 
 

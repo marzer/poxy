@@ -14,13 +14,14 @@ poxy.dox) so their URLs do not depend on the doxygen version or the build path.
 import datetime
 import email.utils
 import html
+import posixpath
 import re
 import urllib.parse
 from pathlib import Path
 
 from schema import Optional, Or, Schema, SchemaError
 
-from .mdfilter import fence_mask, slugify
+from .mdfilter import fence_mask, slugify, sub_outside_code
 from .schemas import Stripped, ValueOrArray
 from .utils import Error, coerce_path
 
@@ -55,7 +56,7 @@ _YAML_FENCE = r'---'
 # markdown image/link targets that are already absolute or external are never rewritten
 _EXTERNAL = re.compile(r'^(?:[a-zA-Z][a-zA-Z0-9+.-]*:|//|#|/)')
 _MD_IMAGE = re.compile(r'!\[(?P<alt>[^\]]*)\]\((?P<src>[^)\s]+)(?:\s+"(?P<title>[^"]*)")?\)')
-_MD_LINKED_IMAGE = re.compile(rf'\[{_MD_IMAGE.pattern}\]\((?P<href>[^)\s]+)\)')
+_MD_IMAGE_OR_LINKED_IMAGE = re.compile(rf'(?P<open>\[)?{_MD_IMAGE.pattern}(?(open)\]\((?P<href>[^)\s]+)\))')
 
 _ALIAS_STEM = re.compile(r'(?i)^[a-z0-9._-]+$')
 _MORE_MARKER = re.compile(r'<!--\s*more\s*-->', re.I)
@@ -175,39 +176,24 @@ def rewrite_asset_links(body: str, assets, url_prefix: str) -> str:
     # keyed on the post-relative path, which is the layout the assets are staged under, so a
     # reference to 'sub/nested.svg' resolves as readily as one to 'diagram.png'
     names = {a[r'name'] for a in assets}
-    lines = body.split('\n')
-    mask = fence_mask(lines)
 
     def img(m) -> str:
         src = m[r'src']
-        external = bool(_EXTERNAL.match(src))
-        if not external and src.lstrip(r'./') not in names:
-            return ''
-        src = src if external else rf'{url_prefix}/{src.lstrip(r"./")}'
-        attrs = rf'class="m-image" src="{html.escape(src, quote=True)}"'
-        attrs += rf' alt="{html.escape(m[r"alt"] or "", quote=True)}"'
+        if not _EXTERNAL.match(src):
+            name = posixpath.normpath(src)
+            if name not in names:
+                return m[0]
+            src = rf'{url_prefix}/{name}'
+        tag = rf'<img class="m-image" src="{html.escape(src, quote=True)}"'
+        tag += rf' alt="{html.escape(m[r"alt"] or "", quote=True)}"'
         if m[r'title']:
-            attrs += rf' title="{html.escape(m[r"title"], quote=True)}"'
-        return rf'<img {attrs} />'
+            tag += rf' title="{html.escape(m[r"title"], quote=True)}"'
+        tag += r' />'
+        if m[r'href']:
+            tag = rf'<a href="{html.escape(m[r"href"], quote=True)}">{tag}</a>'
+        return rf'@htmlonly{tag}@endhtmlonly'
 
-    def sub(m) -> str:
-        tag = img(m)
-        return m[0] if not tag else rf'@htmlonly{tag}@endhtmlonly'
-
-    def sub_linked(m) -> str:
-        tag = img(m)
-        if not tag:
-            return m[0]
-        href = html.escape(m[r'href'], quote=True)
-        return rf'@htmlonly<a href="{href}">{tag}</a>@endhtmlonly'
-
-    for i, line in enumerate(lines):
-        if mask[i]:
-            continue
-        # linked images first: the inner image pattern would otherwise match and strand the markdown link
-        lines[i] = _MD_LINKED_IMAGE.sub(sub_linked, line)
-        lines[i] = _MD_IMAGE.sub(sub, lines[i])
-    return '\n'.join(lines)
+    return sub_outside_code(_MD_IMAGE_OR_LINKED_IMAGE, img, body)
 
 
 def enumerate_posts(blog_dir: Path):

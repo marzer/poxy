@@ -29,6 +29,7 @@ from colorama import Fore, Style
 from . import blog as blog_utils
 from . import dox, doxygen, emoji, paths, repos
 from .config import (
+    CONFIG_CANDIDATES,
     Blog,
     CodeBlocks,
     FilteredInputs,
@@ -38,6 +39,7 @@ from .config import (
     Warnings,
     assert_no_unexpected_keys,
     extract_kvps,
+    read_strings,
 )
 from .defaults import Defaults
 from .mdfilter import setext_to_atx, slugify, split_heading_label
@@ -54,6 +56,12 @@ def thread_count(threads) -> int:
     return min(cpus, threads)
 
 
+def cached_tagfile_path(source: str, now: datetime.datetime) -> Path:
+    """Where the tagfile downloaded from source is cached for the current week."""
+    year, week = now.isocalendar()[:2]
+    return Path(paths.TEMP, rf'tagfile_{sha1(source)}_{year}_{week}.xml')
+
+
 # =======================================================================================================================
 # project context
 # =======================================================================================================================
@@ -67,7 +75,7 @@ class Context:
     __config_schema = Schema(
         {
             Optional(r'aliases'): {str: str},
-            Optional(r'author'): Stripped(str),
+            Optional(r'author'): Stripped(str, name=r'author'),
             Optional(r'autolinks'): {str: str},
             Optional(r'badges'): {str: ValueOrArray(str, name=r'badges', length=2)},
             Optional(r'blog'): Blog.schema,
@@ -76,17 +84,17 @@ class Context:
             Optional(r'code_blocks'): CodeBlocks.schema,
             Optional(r'cpp'): Or(str, int, error=r'cpp: expected string or integer'),
             Optional(r'defines'): {str: Or(str, int, bool)},  # legacy
-            Optional(r'description'): Stripped(str),
+            Optional(r'description'): Stripped(str, name=r'description'),
             Optional(r'examples'): FilteredInputs.schema,
             Optional(r'extra_files'): ValueOrArray(str, name=r'extra_files'),
             Optional(r'excluded_symbols'): ValueOrArray(str, name=r'excluded_symbols'),
-            Optional(r'favicon'): Stripped(str),
+            Optional(r'favicon'): Stripped(str, name=r'favicon'),
             Optional(r'generate_tagfile'): bool,
-            Optional(r'github'): Stripped(str),
-            Optional(r'gitlab'): Stripped(str),
-            Optional(r'twitter'): Stripped(str),
-            Optional(r'sponsor'): Stripped(str),
-            Optional(r'html_header'): Stripped(str),
+            Optional(r'github'): Stripped(str, name=r'github'),
+            Optional(r'gitlab'): Stripped(str, name=r'gitlab'),
+            Optional(r'twitter'): Stripped(str, name=r'twitter'),
+            Optional(r'sponsor'): Stripped(str, name=r'sponsor'),
+            Optional(r'html_header'): Stripped(str, name=r'html_header'),
             Optional(r'images'): Inputs.schema,
             Optional(r'implementation_headers'): {str: ValueOrArray(str)},
             Optional(r'inline_namespaces'): ValueOrArray(str, name=r'inline_namespaces'),
@@ -94,20 +102,20 @@ class Context:
             Optional(r'jquery'): bool,
             Optional(r'license'): ValueOrArray(str, length=2, name=r'license'),
             Optional(r'lightbox'): bool,
-            Optional(r'logo'): Stripped(str),
+            Optional(r'logo'): Stripped(str, name=r'logo'),
             Optional(r'macros'): {str: Or(str, int, bool)},
             Optional(r'meta_tags'): {str: Or(str, int)},
-            Optional(r'name'): Stripped(str),
+            Optional(r'name'): Stripped(str, name=r'name'),
             Optional(r'navbar'): ValueOrArray(str, name=r'navbar'),
             Optional(r'pages'): {
                 str: {
-                    Optional(r'title'): Stripped(str),
-                    Optional(r'content'): Stripped(str),
-                    Optional(r'url'): Stripped(str),
+                    Optional(r'title'): Stripped(str, name=r'pages.title'),
+                    Optional(r'content'): Stripped(str, name=r'pages.content'),
+                    Optional(r'url'): Stripped(str, name=r'pages.url'),
                     Optional(r'navbar'): bool,
                     Optional(r'required'): bool,
                     Optional(r'layout'): Or(r'full', r'inline'),  # pyright: ignore[reportArgumentType]
-                    Optional(r'height'): Stripped(str),
+                    Optional(r'height'): Stripped(str, name=r'pages.height'),
                 }
             },
             Optional(r'post'): PostBuild.schema,
@@ -115,7 +123,7 @@ class Context:
             Optional(r'robots'): bool,
             Optional(r'scripts'): ValueOrArray(str, name=r'scripts'),
             Optional(r'show_includes'): bool,
-            Optional(r'site_url'): Stripped(str),
+            Optional(r'site_url'): Stripped(str, name=r'site_url'),
             Optional(r'sitemap'): bool,
             Optional(r'sources'): Sources.schema,
             Optional(r'stylesheets'): ValueOrArray(str, name=r'stylesheets'),
@@ -257,8 +265,8 @@ class Context:
         if treat_warnings_as_errors is not None:
             self.warnings.treat_as_errors = bool(treat_warnings_as_errors)
 
-        self.html_include = re.compile(str(html_include)) if html_include is not None else None
-        self.html_exclude = re.compile(str(html_exclude)) if html_exclude is not None else None
+        self.html_include = compile_user_regex(r'--ppinclude', str(html_include)) if html_include is not None else None
+        self.html_exclude = compile_user_regex(r'--ppexclude', str(html_exclude)) if html_exclude is not None else None
 
         if sys.version_info >= (3, 11):
             self.now = datetime.datetime.now(datetime.UTC).replace(microsecond=0)
@@ -289,7 +297,7 @@ class Context:
             if config_path is not None:
                 self.config_path = coerce_path(config_path).resolve()
                 if self.config_path.is_dir():
-                    for candidate in (r'poxy.toml', r'docs/poxy.toml', r'doc/poxy.toml', r'doxygen/poxy.toml'):
+                    for candidate in CONFIG_CANDIDATES:
                         candidate_path = self.config_path / candidate
                         if candidate_path and candidate_path.is_file():
                             self.config_path = candidate_path
@@ -368,74 +376,88 @@ class Context:
             assert_existing_file(self.cppref_tagfile)
             assert self.cppref_tagfile.is_absolute()
 
-        # read + check config
-        self.__read_config(theme, treat_warnings_as_errors)
-        # init emoji db
-        self.emoji = emoji.Database()
+        try:
+            # read + check config
+            self.__read_config(theme, treat_warnings_as_errors)
+            # init emoji db
+            self.emoji = emoji.Database()
+        except BaseException:
+            # __exit__ is not called when __init__ raises
+            if self.cleanup:
+                delete_directory(self.temp_dir, logger=self.verbose_logger)
+            raise
 
     def __read_config(self, theme, treat_warnings_as_errors):
-        extra_files = []
-        badges = []
-        self.scripts = []
-        self.stylesheets = []
-
-        def add_internal_asset(p) -> str:
-            nonlocal extra_files
-            nonlocal self
-            assert p is not None
-            p = coerce_path(p)
-            if self.copy_assets:
-                if not p.is_absolute():
-                    for dir in (paths.FONTS, paths.GENERATED, paths.JS, paths.IMG):
-                        new_p = dir / p
-                        if new_p.exists():
-                            p = new_p
-                            break
-                assert_existing_file(p)
-                extra_files.append((p, rf'poxy/{p.name}'))
-            return rf'poxy/{p.name}'
+        self.__extra_files: list[tuple[Path, str]] = []  # (source, path in the html output)
+        self.__badges: list[tuple[str, str, str]] = []  # (text, image uri, link uri)
 
         config = dict()
         if self.config_path.exists():
             assert_existing_file(self.config_path)
-            config = toml.loads(read_all_text_from_file(self.config_path, logger=self.logger))
+            try:
+                config = toml.loads(read_all_text_from_file(self.config_path, logger=self.logger))
+            except toml.TOMLDecodeError as exc:
+                raise Error(rf'could not parse {self.config_path}: {exc}') from exc
         config = assert_no_unexpected_keys(config, self.__config_schema.validate(config))
 
         self.warnings = Warnings(config)
         if treat_warnings_as_errors is not None:
             self.warnings.treat_as_errors = bool(treat_warnings_as_errors)
-        self.verbose_value(r'Context.warnings', self.warnings)
+        self.verbose_object(r'Context.warnings', self.warnings)
 
         self.post_build = PostBuild(config)
         self.verbose_object(r'Context.post_build', self.post_build)
 
-        # project name (PROJECT_NAME)
-        self.name = ''
-        if 'name' in config:
-            self.name = config['name'].strip()
-        self.verbose_value(r'Context.name', self.name)
+        self.__read_project_info(config)
+        self.__read_cpp_version(config)
+        self.__read_theme(config, theme)
+        self.__read_pages(config)
+        self.__read_custom_pages(config)
+        self.__read_blog(config)
+        self.__read_inputs(config)
+        self.__read_dot(config)
+        self.__read_navbar(config)
+        self.__read_macros(config)
+        self.__read_autolinks(config)
+        self.__read_aliases(config)
+        self.__read_badges(config)
+        self.__read_extra_files(config)
+        self.__read_misc_options(config)
 
-        # project author
-        self.author = ''
-        if 'author' in config:
-            self.author = config['author'].strip()
-        self.verbose_value(r'Context.author', self.author)
+    def __option(self, config, name: str, default):
+        value = config.get(name, default)
+        self.verbose_value(rf'Context.{name}', value)
+        return value
 
-        # project description (PROJECT_BRIEF)
-        self.description = ''
-        if 'description' in config:
-            self.description = config['description'].strip()
-        self.verbose_value(r'Context.description', self.description)
+    def __add_extra_file(self, file: typing.Union[Path, str], output_name: typing.Optional[str] = None):
+        self.__extra_files.append((Path(file), output_name or Path(file).name))
 
-        # project license
+    def __add_internal_asset(self, file: typing.Union[Path, str]) -> str:
+        """Adds a file that is part of poxy, and returns the path of it in the html output."""
+        path = Path(file)
+        output_name = rf'poxy/{path.name}'
+        if self.copy_assets:
+            if not path.is_absolute():
+                for dir in (paths.FONTS, paths.GENERATED, paths.JS, paths.IMG):
+                    if (dir / path).exists():
+                        path = dir / path
+                        break
+            assert_existing_file(path)
+            self.__add_extra_file(path, output_name)
+        return output_name
+
+    def __read_project_info(self, config):
+        self.name = self.__option(config, r'name', r'')  # PROJECT_NAME
+        self.author = self.__option(config, r'author', r'')
+        self.description = self.__option(config, r'description', r'')  # PROJECT_BRIEF
+
+        # license
         self.license = None
-        if 'license' in config:
-            config['license'] = coerce_collection(config['license'])
-            spdx = config['license'][0].strip(" \t-._:")
-            uri = config['license'][1].strip() if len(config['license']) == 2 else ''
+        if r'license' in config:
+            spdx = config[r'license'][0].strip(" \t-._:")
+            uri = config[r'license'][1].strip() if len(config[r'license']) == 2 else r''
             if spdx:
                 self.license = {r'spdx': spdx, r'uri': uri}
-            if self.license:
                 badge = re.sub(r'(?:[.]0+)+$', '', spdx.lower())  # trailing .0, .0.0 etc
                 badge = badge.strip(' \t-._:')  # leading + trailing junk
                 badge = re.sub(r'[:;!@#$%^&*\\|/,.<>?`~\[\]{}()_+\-= \t]+', '_', badge)  # internal junk
@@ -443,15 +465,11 @@ class Context:
                 self.verbose(rf"Finding badge SVG for license '{spdx}'...")
                 if badge.exists():
                     self.verbose(rf'Badge file found at {badge}')
-                    badges.append((spdx, add_internal_asset(badge), uri))
+                    self.__badges.append((spdx, self.__add_internal_asset(badge), uri))
         self.verbose_value(r'Context.license', self.license)
 
-        # project repo access level
-        self.private_repo = False
-        if 'private_repo' in config:
-            self.private_repo = bool(config['private_repo'])
-
-        # project repository (github, gitlab, etc)
+        # repository (github, gitlab, etc)
+        self.private_repo = self.__option(config, r'private_repo', False)
         self.repo = None
         for TYPE in repos.TYPES:
             if TYPE.KEY not in config:
@@ -463,168 +481,117 @@ class Context:
                 raise Error(rf'{TYPE.KEY}: {err}') from err
             self.verbose_value(rf'Context.repo', self.repo)
             if not self.private_repo and self.repo.release_badge_uri:
-                badges.append((r'Releases', self.repo.release_badge_uri, self.repo.releases_uri))
+                self.__badges.append((r'Releases', self.repo.release_badge_uri, self.repo.releases_uri))
 
-        # twitter
-        self.twitter = None
-        if r'twitter' in config and config[r'twitter']:
-            self.twitter = config[r'twitter']
-        self.verbose_value(r'Context.twitter', self.twitter)
+        self.twitter = self.__option(config, r'twitter', r'')
+        self.sponsorship_uri = config.get(r'sponsor', r'')
+        self.verbose_value(r'Context.sponsorship_uri', self.sponsorship_uri)
 
-        # sponsor
-        self.sponsorship_uri = None
-        if r'sponsor' in config and config[r'sponsor']:
-            self.sponsorship_uri = config[r'sponsor']
-        self.verbose_value(r'Context.sponsorship_uri', self.twitter)
-
-        # project C++ version
-        # defaults to 'current' cpp year version based on (current year - 2)
-        # 1998, 2003, *range(2011, 2300, 3)
-        default_cpp_year = max(int(self.now.year) - 2, 2011)
-        default_cpp_year = default_cpp_year - ((default_cpp_year - 2011) % 3)
-        self.cpp = default_cpp_year
-        if r'cpp' in config:
-            self.cpp = str(config['cpp']).lstrip('0 \t').rstrip()
-            if not self.cpp:
-                self.cpp = default_cpp_year
-            self.cpp = int(self.cpp)
-            if self.cpp in (1998, 98):
-                self.cpp = 1998
-            else:
-                if self.cpp > 2000:
-                    self.cpp -= 2000
-                if self.cpp in [3, *range(11, 300, 3)]:
-                    self.cpp += 2000
-                else:
-                    raise Error(rf"cpp: '{config['cpp']}' is not a valid cpp standard version")
+    def __read_cpp_version(self, config):
+        # the default is the newest standard that is at least two years old
+        default = max(int(self.now.year) - 2, 2011)
+        default -= (default - 2011) % 3
+        version = str(config.get(r'cpp', r'')).lstrip('0 \t').rstrip() or default
+        try:
+            version = int(version)
+        except ValueError:
+            version = -1
+        short = version - 2000 if version > 2000 else version
+        if version in (1998, 98):
+            self.cpp = 1998
+        elif short in (3, *range(11, 300, 3)):
+            self.cpp = 2000 + short
+        else:
+            raise Error(rf"cpp: '{config['cpp']}' is not a valid cpp standard version")
         self.verbose_value(r'Context.cpp', self.cpp)
-        badge = rf'poxy-badge-c++{str(self.cpp)[2:]}.svg'
-        badges.append(
-            (rf'C++{str(self.cpp)[2:]}', rf'poxy/{badge}', r'https://en.cppreference.com/w/cpp/compiler_support')
-        )
-        add_internal_asset(badge)
 
-        # project logo
-        self.logo = None
-        if r'logo' in config:
-            if config['logo']:
-                file = config['logo'].strip()
-                if file:
-                    file = Path(config['logo'])
-                    if not file.is_absolute():
-                        file = Path(self.input_dir, file)
-                    self.logo = file.resolve()
+        short_version = str(self.cpp)[2:]
+        badge = self.__add_internal_asset(rf'poxy-badge-c++{short_version}.svg')
+        self.__badges.append((rf'C++{short_version}', badge, r'https://en.cppreference.com/w/cpp/compiler_support'))
+
+    def __read_theme(self, config, theme):
+        self.logo = Path(self.input_dir, config[r'logo']).resolve() if config.get(r'logo') else None
         self.verbose_value(r'Context.logo', self.logo)
 
-        # theme (HTML_EXTRA_STYLESHEETS, M_THEME_COLOR)
-        self.theme = r'dark'
-        if theme is not None:
-            self.theme = theme
-        elif r'theme' in config:
-            self.theme = str(config[r'theme'])
-        if self.theme != r'custom':
-            self.stylesheets.append(add_internal_asset(paths.GENERATED / r'poxy.css'))
-        self.verbose_value(r'Context.theme', self.theme)
-
-        # stylesheets (HTML_EXTRA_STYLESHEETS)
-        if r'stylesheets' in config:
-            for f in typing.cast(typing.Iterable[str], coerce_collection(config[r'stylesheets'])):
-                file = f.strip()
-                if file:
-                    if is_uri(file):
-                        self.stylesheets.append(file)
-                    else:
-                        file = Path(file)
-                        self.stylesheets.append(file.name)
-                        extra_files.append(file)
-        self.verbose_value(r'Context.stylesheets', self.stylesheets)
-
-        # jquery
-        if r'jquery' in config and config[r'jquery']:
-            jquery = enumerate_files(paths.JS, any=r'jquery*.js')[0]
-            if jquery is not None:
-                self.scripts.append(add_internal_asset(jquery))
-
-        # scripts
-        self.scripts.append(add_internal_asset(paths.JS / r'poxy.js'))
-        if r'scripts' in config:
-            for f in typing.cast(typing.Iterable[str], coerce_collection(config[r'scripts'])):
-                file = f.strip()
-                if file:
-                    if is_uri(file):
-                        self.scripts.append(file)
-                    else:
-                        file = Path(file)
-                        self.scripts.append(file.name)
-                        extra_files.append(file)
-        self.verbose_value(r'Context.scripts', self.scripts)
-
-        self.__read_pages(config)
-        self.__read_custom_pages(config)
-        self.__read_blog(config)
-        self.__read_inputs(config)
-        # dot tool (HAVE_DOT)
-        self.dot = bool(config['dot']) if 'dot' in config else None
-        if self.dot is None or self.dot:
-            dot_exe = shutil.which('dot')
-            if dot_exe:
-                self.info(rf'Found dot: {dot_exe}')
-                self.dot = True
-            elif self.dot:  # user explicitly requested it
-                self.dot = False
-                self.warning('dot: set to true, but no dot executable could be found on the PATH')
-
-        self.__read_navbar(config)
-        self.__read_misc_options(config)
         # favicon (M_FAVICON)
         self.favicon = None
-        if 'favicon' in config:
-            if config['favicon']:
-                file = Path(config['favicon'])
-                if not file.is_absolute():
-                    file = Path(self.input_dir, file)
-                self.favicon = file.resolve()
-                extra_files.append(self.favicon)
-        else:
-            favicon = Path(self.input_dir, 'favicon.ico')
-            if favicon.exists() and favicon.is_file():
-                self.favicon = favicon
-                extra_files.append(favicon)
+        if r'favicon' not in config:
+            favicon = Path(self.input_dir, r'favicon.ico')
+            self.favicon = favicon if favicon.is_file() else None
+        elif config[r'favicon']:
+            self.favicon = Path(self.input_dir, config[r'favicon']).resolve()
+        if self.favicon:
+            self.__add_extra_file(self.favicon)
         self.verbose_value(r'Context.favicon', self.favicon)
 
+        # theme (HTML_EXTRA_STYLESHEETS, M_THEME_COLOR)
+        self.theme = theme if theme is not None else config.get(r'theme', r'dark')
+        self.verbose_value(r'Context.theme', self.theme)
+
+        def user_assets(option) -> list[str]:
+            hrefs = []
+            for file in read_strings(config, option):
+                if is_uri(file):
+                    hrefs.append(file)
+                else:
+                    self.__add_extra_file(file)
+                    hrefs.append(Path(file).name)
+            return hrefs
+
+        # stylesheets (HTML_EXTRA_STYLESHEETS)
+        self.stylesheets = []
+        if self.theme != r'custom':
+            self.stylesheets.append(self.__add_internal_asset(paths.GENERATED / r'poxy.css'))
+        self.stylesheets += user_assets(r'stylesheets')
+        self.verbose_value(r'Context.stylesheets', self.stylesheets)
+
+        # scripts
+        self.scripts = []
+        if config.get(r'jquery'):
+            self.scripts.append(self.__add_internal_asset(enumerate_files(paths.JS, any=r'jquery*.js')[0]))
+        self.scripts.append(self.__add_internal_asset(paths.JS / r'poxy.js'))
+        self.scripts += user_assets(r'scripts')
+        self.verbose_value(r'Context.scripts', self.scripts)
+
+    def __read_dot(self, config):
+        # dot tool (HAVE_DOT)
+        dot_exe = shutil.which(r'dot') if config.get(r'dot', True) else None
+        self.dot = bool(dot_exe)
+        if self.dot:
+            self.info(rf'Found dot: {dot_exe}')
+        elif config.get(r'dot'):
+            self.warning('dot: set to true, but no dot executable could be found on the PATH')
+
+    def __read_macros(self, config):
         # macros (PREDEFINED)
         self.macros = copy.deepcopy(Defaults.macros)
-        for s in (r'defines', r'macros'):
-            for k, v in extract_kvps(
-                config,
-                s,
-                value_getter=lambda v: (r'true' if v else r'false') if isinstance(v, bool) else str(v),
-                allow_blank_values=True,
-            ).items():
-                self.macros[k] = v
-        non_cpp_def_macros = copy.deepcopy(self.macros)
+        for table in (r'defines', r'macros'):
+            self.macros.update(
+                extract_kvps(
+                    config,
+                    table,
+                    value_getter=lambda v: (r'true' if v else r'false') if isinstance(v, bool) else str(v),
+                    allow_blank_values=True,
+                )
+            )
+
+        self.code_blocks = CodeBlocks(config, self.macros)  # printed in run.py post-xml
+
         cpp_defs = dict()
-        for ver in [1998, 2003, *range(2011, 2300, 3)]:
-            if ver > self.cpp:
-                break
-            if ver not in Defaults.cpp_builtin_macros:
-                continue
-            for k, v in Defaults.cpp_builtin_macros[ver].items():
-                cpp_defs[k] = v
-        cpp_defs = [(k, v) for k, v in cpp_defs.items()]
-        cpp_defs.sort(key=lambda kvp: kvp[0])
-        for k, v in cpp_defs:
-            self.macros[k] = v
+        for version, macros in sorted(Defaults.cpp_builtin_macros.items()):
+            if version <= self.cpp:
+                cpp_defs.update(macros)
+        self.macros.update(sorted(cpp_defs.items()))
         self.verbose_value(r'Context.macros', self.macros)
 
-        # autolinks
-        self.autolinks = [(k, v) for k, v in Defaults.autolinks.items()]
-        if 'autolinks' in config:
-            for pattern, u in config['autolinks'].items():
-                uri = u.strip()
-                if pattern.strip() and uri:
-                    self.autolinks.append((pattern, uri))
-        self.autolinks.sort(
+    def __read_autolinks(self, config):
+        autolinks = list(Defaults.autolinks.items())
+        for pattern, uri in config.get(r'autolinks', {}).items():
+            uri = uri.strip()
+            if pattern.strip() and uri:
+                compile_user_regex(r'autolinks', pattern, embedded=True)
+                autolinks.append((pattern, uri))
+        autolinks.sort(
             key=lambda v: (
                 self.__namespace_qualified.fullmatch(v[0]) is None,
                 v[0].find(r'std::') == -1,
@@ -632,157 +599,96 @@ class Context:
                 v[0],
             )
         )
-        self.autolinks = tuple(self.autolinks)
+        self.autolinks = tuple(autolinks)
+        self.any_groupless_autolink: typing.Optional[re.Pattern] = None  # compiled by the xml stage
         self.verbose_value(r'Context.autolinks', self.autolinks)
 
+    def __read_aliases(self, config):
         # aliases (ALIASES)
         self.aliases = copy.deepcopy(Defaults.aliases)
-        if 'aliases' in config:
-            for k, v in config['aliases'].items():
-                alias = k.strip()
-                if not alias:
-                    continue
-                if alias in self.aliases:
-                    raise Error(rf'aliases.{k}: cannot override a built-in alias')
-                self.aliases[alias] = v
+        for name, value in config.get(r'aliases', {}).items():
+            alias = name.strip()
+            if not alias:
+                continue
+            if alias in self.aliases:
+                raise Error(rf'aliases.{name}: cannot override a built-in alias')
+            self.aliases[alias] = value
         self.verbose_value(r'Context.aliases', self.aliases)
 
+    def __read_badges(self, config):
         # badges for index.html banner
         user_badges = []
-        if 'badges' in config:
-            for k, v in config['badges'].items():
-                text = k.strip()
-                v = typing.cast(typing.Sequence[str], coerce_collection(v))
-                image_uri = v[0].strip()
-                anchor_uri = v[1].strip() if len(v) > 1 else r''
-                if text and image_uri:
-                    user_badges.append((text, image_uri, anchor_uri))
+        for text, uris in config.get(r'badges', {}).items():
+            text = text.strip()
+            image_uri = uris[0].strip()
+            anchor_uri = uris[1].strip() if len(uris) > 1 else r''
+            if text and image_uri:
+                user_badges.append((text, image_uri, anchor_uri))
         user_badges.sort(key=lambda b: b[0])
-        self.badges = tuple(badges + user_badges)
+        self.badges = tuple(self.__badges + user_badges)
         self.verbose_value(r'Context.badges', self.badges)
 
-        # user-specified extra_files (HTML_EXTRA_FILES)
-        if r'extra_files' in config:
-            for f in typing.cast(typing.Iterable[str], coerce_collection(config['extra_files'])):
-                file = f.strip()
-                if file:
-                    extra_files.append(Path(file))
+    def __read_extra_files(self, config):
+        # extra_files (HTML_EXTRA_FILES)
+        for file in read_strings(config, r'extra_files'):
+            self.__add_extra_file(file)
+        # so users can use the icons if they wish
+        for file in enumerate_files(paths.IMG, all=r'poxy-icon-*.svg', recursive=False):
+            self.__add_internal_asset(file)
 
-        # add all the 'icon' svgs as internal assets so they can be used by users if they wish
-        for f in enumerate_files(paths.IMG, all='poxy-icon-*.svg', recursive=False):
-            add_internal_asset(f)
-
-        # finalize extra_files
-        extra_files = remove_duplicates(extra_files)
         self.extra_files = {}
-        for i in range(len(extra_files)):
-            file = extra_files[i]
-            if not isinstance(file, tuple):
-                path = coerce_path(file)
-                file = (path, path.name)
-            else:
-                assert len(file) == 2
-                file = (coerce_path(file[0]), file[1])
-            if not file[0].is_absolute():
-                file = (Path(self.input_dir, file[0]).resolve(), file[1])
-            if not file[0].exists() or not file[0].is_file():
-                raise Error(rf'extra_files: {file[0]} did not exist or was not a file')
-            if file[1] in self.extra_files:
-                raise Error(rf'extra_files: Multiple files with the name {file[1]}')
-            self.extra_files[file[1]] = file[0]
+        for path, output_name in remove_duplicates(self.__extra_files):
+            if not path.is_absolute():
+                path = Path(self.input_dir, path).resolve()
+            if not path.is_file():
+                raise Error(rf'extra_files: {path} did not exist or was not a file')
+            if output_name in self.extra_files:
+                raise Error(rf'extra_files: Multiple files with the name {output_name}')
+            self.extra_files[output_name] = path
         self.verbose_value(r'Context.extra_files', self.extra_files)
-
-        # code_blocks
-        self.code_blocks = CodeBlocks(config, non_cpp_def_macros)  # printed in run.py post-xml
-
-        # html_header (HTML_HEADER in m.css)
-        self.html_header = ''
-        if r'html_header' in config:
-            self.html_header = str(config[r'html_header']).strip()
-        self.verbose_value(r'Context.html_header', self.html_header)
 
     def __read_pages(self, config):
         self.source_excludes = set()
+        self.changelog = self.__read_page(
+            config, r'changelog', (r'CHANGELOG', r'CHANGES', r'HISTORY'), temp_name=r'poxy_changelog.dox'
+        )
+        # USE_MDFILE_AS_MAINPAGE
+        self.main_page = self.__read_page(
+            config, r'main_page', (r'README', r'HOME', r'MAINPAGE', r'INDEX'), temp_name=r'poxy_main_page.md'
+        )
 
-        # changelog
-        self.changelog = ''
-        if r'changelog' in config:
-            if isinstance(config['changelog'], bool):
-                if config['changelog']:
-                    candidate_names = (r'CHANGELOG', r'CHANGES', r'HISTORY')
-                    candidate_extensions = (r'.md', r'.txt', r'')
-                    as_lowercase = (False, True)
-                    candidate_dir = self.input_dir
-                    while True:
-                        for name, ext, lower in itertools.product(candidate_names, candidate_extensions, as_lowercase):
-                            candidate_file = Path(candidate_dir, rf'{name.lower() if lower else name}{ext}')
-                            if (
-                                candidate_file.exists()
-                                and candidate_file.is_file()
-                                and candidate_file.stat().st_size <= 1024 * 1024 * 2
-                            ):
-                                self.changelog = candidate_file
-                                break
-                        if self.changelog or candidate_dir.parent == candidate_dir or (candidate_dir / '.git').exists():
-                            break
-                        candidate_dir = candidate_dir.parent
-                    if not self.changelog:
-                        self.warning(
-                            rf'changelog: Option was set to true but no file with a known changelog file name could be found! Consider using an explicit path.'
-                        )
+    def __read_page(self, config, option: str, names: typing.Sequence[str], temp_name: str) -> typing.Optional[Path]:
+        """Finds the file for an option that is a path or a boolean, and returns the path of a temporary copy."""
+        value = config.get(option, False)
+        page = None
+        if value is True:
+            page = self.__find_file_in_repo(names)
+            if page is None:
+                self.warning(
+                    rf'{option}: Option was set to true but no file with a known {option} file name could be found! Consider using an explicit path.'
+                )
+        elif value is not False:
+            page = Path(self.input_dir, value)
+            if not page.is_file():
+                raise Error(rf'{option}: {value} did not exist or was not a file')
+        if page is not None:
+            self.source_excludes.add(page)
+            temp_path = Path(self.temp_pages_dir, temp_name)
+            copy_file(page, temp_path, logger=self.verbose_logger)
+            page = temp_path
+        self.verbose_value(rf'Context.{option}', page)
+        return page
 
-            else:
-                self.changelog = coerce_path(config['changelog'])
-                if not self.changelog.is_absolute():
-                    self.changelog = Path(self.input_dir, self.changelog)
-                if not self.changelog.exists() or not self.changelog.is_file():
-                    raise Error(rf'changelog: {config["changelog"]} did not exist or was not a file')
-        if self.changelog:
-            self.source_excludes.add(self.changelog)
-            temp_changelog_path = Path(self.temp_pages_dir, r'poxy_changelog.dox')
-            copy_file(self.changelog, temp_changelog_path, logger=self.verbose_logger)
-            self.changelog = temp_changelog_path
-        self.verbose_value(r'Context.changelog', self.changelog)
-
-        # main_page (USE_MDFILE_AS_MAINPAGE)
-        self.main_page = ''
-        if r'main_page' in config:
-            if isinstance(config['main_page'], bool):
-                if config['main_page']:
-                    candidate_names = (r'README', r'HOME', r'MAINPAGE', r'INDEX')
-                    candidate_extensions = (r'.md', r'.txt', r'')
-                    as_lowercase = (False, True)
-                    candidate_dir = self.input_dir
-                    while True:
-                        for name, ext, lower in itertools.product(candidate_names, candidate_extensions, as_lowercase):
-                            candidate_file = Path(candidate_dir, rf'{name.lower() if lower else name}{ext}')
-                            if (
-                                candidate_file.exists()
-                                and candidate_file.is_file()
-                                and candidate_file.stat().st_size <= 1024 * 1024 * 2
-                            ):
-                                self.main_page = candidate_file
-                                break
-                        if self.main_page or candidate_dir.parent == candidate_dir or (candidate_dir / '.git').exists():
-                            break
-                        candidate_dir = candidate_dir.parent
-                    if not self.main_page:
-                        self.warning(
-                            rf'main_page: Option was set to true but no file with a known main_page file name could be found! Consider using an explicit path.'
-                        )
-
-            else:
-                self.main_page = coerce_path(config['main_page'])
-                if not self.main_page.is_absolute():
-                    self.main_page = Path(self.input_dir, self.main_page)
-                if not self.main_page.exists() or not self.main_page.is_file():
-                    raise Error(rf'main_page: {config["main_page"]} did not exist or was not a file')
-        if self.main_page:
-            self.source_excludes.add(self.main_page)
-            temp_main_page_path = Path(self.temp_pages_dir, r'poxy_main_page.md')
-            copy_file(self.main_page, temp_main_page_path, logger=self.verbose_logger)
-            self.main_page = temp_main_page_path
-        self.verbose_value(r'Context.main_page', self.main_page)
+    def __find_file_in_repo(self, names: typing.Sequence[str]) -> typing.Optional[Path]:
+        """Searches the config directory and its parents, up to the root of the repository."""
+        for dir in (self.input_dir, *self.input_dir.parents):
+            for name, extension in itertools.product(names, (r'.md', r'.txt', r'')):
+                for file in (Path(dir, name + extension), Path(dir, name.lower() + extension)):
+                    if file.is_file() and file.stat().st_size <= 1024 * 1024 * 2:
+                        return file
+            if (dir / r'.git').exists():
+                break
+        return None
 
     def __read_custom_pages(self, config):
         # custom iframe-hosting pages (config option 'pages'). each becomes a synthetic @page whose body
@@ -791,6 +697,7 @@ class Context:
         self.custom_pages = []
         if r'pages' not in config or not isinstance(config[r'pages'], dict):
             return
+        keys_by_id = {}
         for key in config[r'pages']:
             page = config[r'pages'][key] or {}
             page_id = re.sub(r'[^a-zA-Z0-9_]+', r'_', str(key)).strip(r'_').lower()
@@ -798,6 +705,9 @@ class Context:
                 raise Error(rf'pages: invalid page name {key!r}')
             if re.match(r'^[0-9]', page_id):
                 page_id = rf'page_{page_id}'
+            if page_id in keys_by_id:
+                raise Error(rf'pages: {keys_by_id[page_id]!r} and {key!r} would both be written to {page_id}.html')
+            keys_by_id[page_id] = key
             title = str(page.get(r'title') or key).strip()
             content = str(page.get(r'content') or '').strip()
             url = str(page.get(r'url') or '').strip()
@@ -812,10 +722,7 @@ class Context:
             if url:
                 src = url
             else:
-                content_src = coerce_path(content)
-                if not content_src.is_absolute():
-                    content_src = Path(self.input_dir, content_src)
-                content_src = content_src.resolve()
+                content_src = Path(self.input_dir, content).resolve()
                 if not content_src.exists():
                     if required:
                         raise Error(rf'pages.{key}: content path {content!r} did not exist')
@@ -833,10 +740,7 @@ class Context:
             # emit a .dox (not .md) page: markdown pages get a version-dependent 'md_<file>' id prefix,
             # whereas '@page <id>' in a .dox reliably names the output <id>.html on every doxygen version
             dox = f'/** @page {page_id} {title}\n\n@htmlonly\n{iframe}\n@endhtmlonly\n*/\n'
-            with open(
-                Path(self.temp_pages_dir, rf'poxy_page_{page_id}.dox'), r'w', encoding=r'utf-8', newline='\n'
-            ) as f:
-                f.write(dox)
+            write_text(Path(self.temp_pages_dir, rf'poxy_page_{page_id}.dox'), dox)
 
             self.custom_pages.append({r'id': page_id, r'title': title, r'navbar': navbar, r'content_src': content_src})
         self.verbose_value(r'Context.custom_pages', self.custom_pages)
@@ -848,9 +752,7 @@ class Context:
         self.blog_posts = []
         self.blog_pages = {}
         self.blog_tags = {}
-        self.blog_dir = coerce_path(self.blog.dir)
-        if not self.blog_dir.is_absolute():
-            self.blog_dir = Path(self.input_dir, self.blog_dir)
+        self.blog_dir = Path(self.input_dir, self.blog.dir)
         self.verbose_value(r'Context.blog_dir', self.blog_dir)
 
         if not self.blog.enabled or not self.blog_dir.is_dir():
@@ -862,6 +764,8 @@ class Context:
 
         posts = []
         for source, post_dir in blog_utils.enumerate_posts(self.blog_dir):
+            # doxygen must not read the markdown itself, and that includes a draft that is not published
+            self.source_excludes.add(source)
             if post_dir:
                 # the directory is the date alone, so its index.md has no name part and lands on the bare date
                 date, _ = blog_utils.parse_post_stem(post_dir.name)
@@ -927,14 +831,9 @@ class Context:
             if post[r'id'] in taken:
                 raise Error(rf'blog: post {post["source"]} collides with {taken[post["id"]]} (both are "{post["id"]}")')
             taken[post[r'id']] = str(post[r'source'])
-            self.source_excludes.add(post[r'source'])
             body = blog_utils.rewrite_asset_links(post.pop(r'body'), post[r'assets'], post[r'asset_dir'])
-            with open(
-                Path(self.temp_pages_dir, rf'poxy_blog_{post["id"]}.dox'), r'w', encoding=r'utf-8', newline='\n'
-            ) as f:
-                f.write(
-                    dox.markdown_to_dox(body, post[r'id'], post[r'title'], brief=post[r'description'], footer_nav=True)
-                )
+            text = dox.markdown_to_dox(body, post[r'id'], post[r'title'], brief=post[r'description'], footer_nav=True)
+            write_text(Path(self.temp_pages_dir, rf'poxy_blog_{post["id"]}.dox'), text)
             self.blog_pages[rf'{post["id"]}.html'] = post
 
         if self.blog.id in taken:
@@ -985,8 +884,7 @@ class Context:
         # last, so the tag index sits after every post in the footer's prev/next ordering
         if self.blog_tags:
             lines += [r'///', r'/// @subpage blog_tags']
-        with open(Path(self.temp_pages_dir, r'poxy_blog_index.dox'), r'w', encoding=r'utf-8', newline='\n') as f:
-            f.write('\n'.join(lines) + '\n')
+        write_text(Path(self.temp_pages_dir, r'poxy_blog_index.dox'), '\n'.join(lines) + '\n')
 
     def __write_blog_tag_pages(self):
         # tag pages @ref their posts instead of @subpage-ing them: a post's parent is already the blog
@@ -998,18 +896,14 @@ class Context:
         # chip markup here does not work: doxygen strips class attributes off html in a doc comment
         index = [rf'/// @page blog_tags Tags', r'///']
         index += [rf'/// - @subpage {blog_utils.tag_page_id(slug)}' for slug in self.blog_tags]
-        with open(Path(self.temp_pages_dir, r'poxy_blog_tags.dox'), r'w', encoding=r'utf-8', newline='\n') as f:
-            f.write('\n'.join(index) + '\n')
+        write_text(Path(self.temp_pages_dir, r'poxy_blog_tags.dox'), '\n'.join(index) + '\n')
 
         for slug, tag in self.blog_tags.items():
             page_id = blog_utils.tag_page_id(slug)
             lines = [rf'/// @page {page_id} Posts tagged "{tag["display"]}"', r'///']
             for post in tag[r'posts']:
                 lines.append(rf'/// - {post["date"]:%Y-%m-%d} @ref {post["id"]}')
-            with open(
-                Path(self.temp_pages_dir, rf'poxy_blog_tag_{slug}.dox'), r'w', encoding=r'utf-8', newline='\n'
-            ) as f:
-                f.write('\n'.join(lines) + '\n')
+            write_text(Path(self.temp_pages_dir, rf'poxy_blog_tag_{slug}.dox'), '\n'.join(lines) + '\n')
 
     def __read_inputs(self, config):
         # sources (INPUT, FILE_PATTERNS, STRIP_FROM_PATH, STRIP_FROM_INC_PATH, EXTRACT_ALL)
@@ -1023,11 +917,7 @@ class Context:
             config,
             r'sources',
             self.input_dir,
-            additional_inputs=(
-                *generated_pages,
-                self.changelog if self.changelog else None,
-                self.main_page if self.main_page else None,
-            ),
+            additional_inputs=(*generated_pages, self.changelog, self.main_page),
             additional_strip_paths=(self.temp_pages_dir,),
         )
         self.verbose_object(r'Context.sources', self.sources)
@@ -1064,37 +954,24 @@ class Context:
             # github:// sources resolve via the authenticated API; an empty dest is allowed (the Pages URL
             # is auto-resolved during preprocess_tagfiles)
             if is_github_uri(source):
-                file = Path(paths.TEMP, rf'tagfile_{sha1(source)}_{self.now.year}_{self.now.isocalendar()[1]}.xml')
-                self.tagfiles[source] = (file, dest)
+                self.tagfiles[source] = (cached_tagfile_path(source, self.now), dest)
                 self.unresolved_tagfiles = True
             elif source and dest:
                 if is_uri(source):
-                    file = Path(paths.TEMP, rf'tagfile_{sha1(source)}_{self.now.year}_{self.now.isocalendar()[1]}.xml')
-                    self.tagfiles[source] = (file, dest)
+                    self.tagfiles[source] = (cached_tagfile_path(source, self.now), dest)
                     self.unresolved_tagfiles = True
                 else:
-                    source = Path(source)
-                    if not source.is_absolute():
-                        source = Path(self.input_dir, source)
-                    source = source.resolve()
+                    source = Path(self.input_dir, source).resolve()
+                    if not source.is_file():
+                        raise Error(rf'tagfiles: {source} did not exist or was not a file')
                     self.tagfiles[str(source)] = (source, dest)
-        for k, v in self.tagfiles.items():
-            if isinstance(v, (Path, str)):
-                assert_existing_file(k)
         self.verbose_value(r'Context.tagfiles', self.tagfiles)
 
     def __read_navbar(self, config):
         # navbar
         if 1:
             # initialize
-            self.navbar = []
-            if r'navbar' in config:
-                for v in typing.cast(typing.Iterable[str], coerce_collection(config['navbar'])):
-                    val = v.strip()
-                    if val:
-                        self.navbar.append(val)
-            else:
-                self.navbar = list(copy.deepcopy(Defaults.navbar))
+            self.navbar = read_strings(config, r'navbar') if r'navbar' in config else [*Defaults.navbar]
 
             # expand 'default' and 'all'
             new_navbar = []
@@ -1119,15 +996,17 @@ class Context:
                     self.navbar[i] = r'sponsor'
 
             # custom pages with navbar=true (appended after the content links, before repo/theme)
-            for page in getattr(self, r'custom_pages', []):
+            for page in self.custom_pages:
                 if page[r'navbar']:
                     self.navbar.append(rf'<a href="{page["id"]}.html">{html.escape(page["title"])}</a>')
 
             # blog index. emitted as a raw anchor so it needs no NAVBAR_TO_KIND entry
-            while r'blog' in self.navbar:
-                self.navbar.remove(r'blog')
+            blog_link = rf'<a href="{self.blog.id}.html">{html.escape(self.blog.title)}</a>'
+            if self.blog_posts and not self.blog.navbar:
+                self.navbar = [blog_link if link == r'blog' else link for link in self.navbar]
+            self.navbar = [link for link in self.navbar if link != r'blog']
             if self.blog_posts and self.blog.navbar:
-                self.navbar.append(rf'<a href="{self.blog.id}.html">{html.escape(self.blog.title)}</a>')
+                self.navbar.append(blog_link)
 
             # version switcher
             if self.versions_in_navbar and r'version' not in self.navbar:
@@ -1186,91 +1065,62 @@ class Context:
             self.meta_tags[k] = v
         self.verbose_value(r'Context.meta_tags', self.meta_tags)
 
-        # robots (<meta>)
-        self.robots = True
-        if 'robots' in config:
-            self.robots = bool(config['robots'])
-        self.verbose_value(r'Context.robots', self.robots)
+        self.html_header = self.__option(config, r'html_header', r'')  # HTML_HEADER in m.css
+        self.robots = self.__option(config, r'robots', True)  # <meta>
 
         # site_url: the absolute base every feed, sitemap and canonical link needs. deliberately not
         # guessed from 'github': that is wrong for <user>.github.io repos and every custom domain, and a
         # wrong base baked into a published feed is worse than no feed at all
         self.site_url = ''
-        if r'site_url' in config and str(config[r'site_url']).strip():
-            url = str(config[r'site_url']).strip().rstrip(r'/')
+        if config.get(r'site_url'):
+            url = config[r'site_url'].rstrip(r'/')
             if not re.fullmatch(r'https?://[^\s/]+(?:/[^\s]*)?', url):
                 raise Error(rf'site_url: expected an absolute http(s) URL, got {config["site_url"]!r}')
             self.site_url = url
         self.verbose_value(r'Context.site_url', self.site_url)
 
-        self.sitemap = bool(config[r'sitemap']) if r'sitemap' in config else bool(self.site_url)
+        self.sitemap = config.get(r'sitemap', bool(self.site_url))
         if self.sitemap and not self.site_url:
             self.warning(r'sitemap: requires site_url to be set; no sitemap will be generated', fatal=False)
             self.sitemap = False
         self.verbose_value(r'Context.sitemap', self.sitemap)
 
         # inline namespaces for old versions of doxygen
-        self.inline_namespaces = copy.deepcopy(Defaults.inline_namespaces)
-        if 'inline_namespaces' in config:
-            for ns in typing.cast(typing.Iterable[str], coerce_collection(config['inline_namespaces'])):
-                namespace = ns.strip()
-                if namespace:
-                    self.inline_namespaces.add(namespace)
+        self.inline_namespaces = {*Defaults.inline_namespaces, *read_strings(config, r'inline_namespaces')}
         self.verbose_value(r'Context.inline_namespaces', self.inline_namespaces)
 
-        self.excluded_symbols = set()
-        if 'excluded_symbols' in config:
-            for symbol in typing.cast(typing.Iterable[str], coerce_collection(config['excluded_symbols'])):
-                symbol = symbol.strip()
-                if symbol:
-                    self.excluded_symbols.add(symbol)
+        self.excluded_symbols = set(read_strings(config, r'excluded_symbols'))
 
         # implementation headers
         self.implementation_headers = []
-        if 'implementation_headers' in config:
-            for k, v in config['implementation_headers'].items():
-                # header
-                header = k.strip().replace('\\', '/')
-                if not header:
-                    continue
-                if header.find('*') != -1:
-                    raise Error(rf"implementation_headers: target header path '{header}' may not have wildcards")
-                # impls
-                impls = typing.cast(typing.Iterable[str], coerce_collection(v))
-                impls = [i.strip().replace('\\', '/') for i in impls]
-                impls = [i for i in impls if i]
-                impls = sorted(remove_duplicates(impls))
-                if impls:
-                    self.implementation_headers.append([header, impls])
+        for header in config.get(r'implementation_headers', {}):
+            impls = [i.replace('\\', '/') for i in read_strings(config[r'implementation_headers'], header)]
+            impls = sorted(set(impls))
+            header = header.strip().replace('\\', '/')
+            if header.find(r'*') != -1:
+                raise Error(rf"implementation_headers: target header path '{header}' may not have wildcards")
+            if header and impls:
+                self.implementation_headers.append([header, impls])
         self.implementation_headers = tuple(self.implementation_headers)
         self.verbose_value(r'Context.implementation_headers', self.implementation_headers)
 
-        # show_includes (SHOW_INCLUDES)
-        self.show_includes = True
-        if 'show_includes' in config:
-            self.show_includes = bool(config['show_includes'])
-        self.verbose_value(r'Context.show_includes', self.show_includes)
+        self.show_includes = self.__option(config, r'show_includes', True)  # SHOW_INCLUDES
+        self.internal_docs = self.__option(config, r'internal_docs', False)  # INTERNAL_DOCS
+        self.lightbox = self.__option(config, r'lightbox', True)
+        self.generate_tagfile = self.__option(config, r'generate_tagfile', True)  # GENERATE_TAGFILE
 
-        # internal_docs (INTERNAL_DOCS)
-        self.internal_docs = False
-        if 'internal_docs' in config:
-            self.internal_docs = bool(config['internal_docs'])
-        self.verbose_value(r'Context.internal_docs', self.internal_docs)
+        # the characters that are not allowed in a windows file name, and whitespace
+        tagfile_name = re.sub(r'[\\/:*?"<>|\s\x00-\x1f]', r'_', self.name)
+        self.tagfile_path = Path(self.temp_dir, rf'{tagfile_name}.tagfile.xml' if tagfile_name else r'tagfile.xml')
 
-        # lightbox
-        self.lightbox = True
-        if r'lightbox' in config:
-            self.lightbox = bool(config[r'lightbox'])
-        self.verbose_value(r'Context.lightbox', self.lightbox)
-
-        # generate_tagfile (GENERATE_TAGFILE)
-        self.generate_tagfile = True
-        self.tagfile_path = Path(
-            self.temp_dir, rf'{self.name.replace(" ", "_")}.tagfile.xml' if self.name else r'tagfile.xml'
+    @property
+    def has_feed(self) -> bool:
+        return bool(
+            self.site_url
+            and self.blog.feed
+            and not self.no_site_artefacts
+            and any(not post[r'draft'] for post in self.blog_posts)
         )
-        if r'generate_tagfile' in config:
-            self.generate_tagfile = bool(config[r'generate_tagfile'])
-        self.verbose_value(r'Context.generate_tagfile', self.generate_tagfile)
 
     def __enter__(self):
         return self
@@ -1283,4 +1133,4 @@ class Context:
         return True
 
 
-__all__ = ['Context']
+__all__ = ['Context', 'cached_tagfile_path']

@@ -354,6 +354,9 @@ When setting this value to `true`, poxy will search for these filenames, in orde
 -   `CHANGELOG.md`
 -   `CHANGELOG.txt`
 -   `CHANGELOG`
+-   `CHANGES.md`
+-   `CHANGES.txt`
+-   `CHANGES`
 -   `HISTORY.md`
 -   `HISTORY.txt`
 -   `HISTORY`
@@ -1133,7 +1136,8 @@ Specifies what appears on the navbar of each HTML page.
 A single `string` or list of `strings`:
 | Value             | Links to                                                       |
 | ----------------- | -------------------------------------------------------------- |
-| `all`             | Expands to _all_ the other values.                             |
+| `all`             | Expands to _all_ the other values, except `blog`.              |
+| `blog`            | Blog index page. Needs [`blog.navbar`] to be `false`.          |
 | `classes`         | `class`/`struct`/`union` index page                            |
 | `concepts`        | `concept` index page (C++20 Concepts)                          |
 | `default`         | Expands to the default set of values.                          |
@@ -1289,7 +1293,7 @@ commands = [
     trust you would give a build script.
 -   Under `--git-tags`, `post` runs **once** for the whole build, after every version has been generated
     and assembled, with `POXY_HTML_DIR` pointing at the top-level `html/` that contains all versions
-    (each under `html/<tag>`).
+    (each under `html/<tag>`). The commands are those of the default branch.
 
 <br><br> <!-- ====================================================================================================== -->
 

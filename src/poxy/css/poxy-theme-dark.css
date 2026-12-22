@@ -35,6 +35,10 @@
 	--poxy-target-flash-color: rgba(255, 210, 80, 0.3);
 	--poxy-target-bar-color: var(--article-heading-color);
 
+	/* current section in the floating TOC */
+	--poxy-toc-current-color: #dbeaf7;
+	--poxy-toc-current-background-color: #3f5a75;
+
 	/* footer separator */
 	--poxy-footer-border-color: #545f6f;
 

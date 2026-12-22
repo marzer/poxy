@@ -27,7 +27,7 @@ def strip_quotes(text):
     if text.startswith(r'"') or text.startswith(r"'"):
         text = text[1:]
     if text.endswith(r'"') or text.endswith(r"'"):
-        text = text[:-2]
+        text = text[:-1]
     return text
 
 
@@ -66,9 +66,7 @@ def resolve_imports(text, cwd=None, use_cached_fonts=True) -> tuple[str, bool]:
             if not path_ok() or (not use_cached_fonts and str(import_path).find(r'font') != -1):
                 print(rf"Downloading {import_path}")
                 data = download_text(import_path)
-                print(rf"Writing {path}")
-                with open(path, 'w', encoding='utf-8', newline='\n') as f:
-                    f.write(data)
+                write_text(path, data, logger=True)
 
         # otherwise just check cwd
         if not path_ok():
@@ -180,9 +178,7 @@ The license for that project is as follows:
 {text}
 '''
         theme_dest_file = Path(paths.GENERATED, theme_source_file.name)
-        print(rf'Writing {theme_dest_file}')
-        with open(theme_dest_file, r'w', encoding=r'utf-8', newline='\n') as f:
-            f.write(text)
+        write_text(theme_dest_file, text, logger=True)
 
 
 __all__ = [

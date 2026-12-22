@@ -26,15 +26,16 @@ If you'd like to contribute more directly via a pull request, see below.
 ### Getting started
 
 A prerequisite of working on Poxy with the intention of making a pull request is to have it installed
-as 'editable' from a clone of the repository:
+as 'editable' from a clone of the repository, with the pre-commit hooks enabled:
 
 ```sh
 git clone <your poxy fork>
 cd poxy
 pip install -e '.[dev]'
+pre-commit install
 ```
 
-The `[dev]` extra pulls in pytest, ruff and pyright (matching the versions CI uses).
+The `[dev]` extra pulls in pytest, pre-commit, and the versions of ruff and pyright that CI uses.
 
 ### Running the tests
 
@@ -62,11 +63,10 @@ documented in [`.github/workflows/ci.yaml`].
 
 It's Python. I'm primarily a C++ programmer. I really don't care that much.
 The codebase is linted and formatted with [ruff] and type-checked with [pyright] (config for both in `pyproject.toml`).
-CI enforces all three. Before pushing:
+The pre-commit hooks run ruff and some whitespace and syntax checks. CI runs the hooks and pyright. Before pushing:
 
 ```sh
-ruff check src tests
-ruff format src tests
+pre-commit run --all-files
 pyright
 ```
 

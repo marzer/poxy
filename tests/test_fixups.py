@@ -13,12 +13,20 @@ the end-to-end snapshot project doesn't trigger every one of them.
 import pytest
 from lxml import etree
 
+from poxy.mdfilter import SENTINEL_LINK
 from poxy.pipeline import fixups
 from poxy.xml_utils import require
 
 
 def E(xml: str):
     return etree.fromstring(xml)
+
+
+def test_restore_links():
+    cd = E(f'<para><ulink url="{SENTINEL_LINK}/a">x</ulink><ulink url="https://example.com">y</ulink></para>')
+    assert fixups.restore_links(cd) is True
+    assert [link.get('url') for link in cd] == ['/a', 'https://example.com']
+    assert fixups.restore_links(cd) is False
 
 
 def test_fix_trailing_return_void_auto_bug():
@@ -223,6 +231,49 @@ def test_resolve_plain_type_skips_compound_expressions():
     assert fixups.resolve_plain_type_references(cd, {'struct_1': 'x'}, 'test') is False
 
 
+_BOX = 'classns_1_1box'
+_BOX_MEMBER = f'{_BOX}_1a{"0" * 32}'
+_BOX_NAMES = {_BOX: 'ns::box< T >'}
+
+
+@pytest.mark.parametrize('path', ['type', 'initializer', 'param/type', 'param/defval', 'templateparamlist/param/type'])
+@pytest.mark.parametrize('text', ['box', 'ns::box'])
+def test_a_link_to_a_constructor_in_a_signature_becomes_a_link_to_the_class(path, text):
+    parents = path.split('/')
+    xml = f'const <ref refid="{_BOX_MEMBER}" kindref="member">{text}</ref> &amp;'
+    for tag in reversed(parents):
+        xml = f'<{tag}>{xml}</{tag}>'
+    cd = _member_type_only(f'<memberdef kind="function" id="group__g_1ga{"1" * 32}">{xml}</memberdef>')
+    assert fixups.fix_class_name_references(cd, _BOX_NAMES) is True
+    ref = require(cd.find(f'.//{path}/ref'))
+    assert (ref.get('refid'), ref.get('kindref'), ref.text, ref.tail) == (_BOX, 'compound', text, ' &')
+
+
+def test_a_plain_class_name_in_the_types_of_its_members_links_to_the_class():
+    cd = _member_type_only(
+        f'<memberdef kind="function" id="{_BOX_MEMBER}"><type/>'
+        '<param><type>const box &amp;</type></param>'
+        '<param><type>map&lt; box, <ref refid="x" kindref="compound">y</ref>, box &gt; my_box other::box</type></param>'
+        '</memberdef>'
+    )
+    assert fixups.fix_class_name_references(cd, _BOX_NAMES) is True
+    first, second = cd.findall('.//param/type')
+    assert etree.tostring(first, encoding='unicode') == (
+        f'<type>const <ref refid="{_BOX}" kindref="compound">box</ref> &amp;</type>'
+    )
+    assert [(ref.get('refid'), ref.text) for ref in second] == [(_BOX, 'box'), ('x', 'y'), (_BOX, 'box')]
+    assert etree.tostring(second, encoding='unicode', method='text') == 'map< box, y, box > my_box other::box'
+    assert fixups.fix_class_name_references(cd, _BOX_NAMES) is False
+
+
+def test_a_type_that_links_to_another_member_is_not_changed():
+    cd = _member_type_only(
+        f'<memberdef kind="function" id="{_BOX_MEMBER}">'
+        f'<type><ref refid="{_BOX_MEMBER}" kindref="member">size_type</ref></type></memberdef>'
+    )
+    assert fixups.fix_class_name_references(cd, _BOX_NAMES) is False
+
+
 def test_fix_leaked_keywords_promotes_constexpr():
     cd = E('<sectiondef><memberdef kind="function"><type>constexpr void</type><name>f</name></memberdef></sectiondef>')
     assert fixups.fix_leaked_keywords(cd) is True
@@ -236,6 +287,25 @@ def test_fix_leaked_keywords_friend_variable_kept_as_type():
     cd = E('<sectiondef><memberdef kind="variable"><type>friend</type><name>f</name></memberdef></sectiondef>')
     assert fixups.fix_leaked_keywords(cd) is True
     assert require(require(cd.find('memberdef')).find('type')).text == 'friend'
+
+
+@pytest.mark.parametrize('text,attr', [('std::vector static', 'static'), ('int constexpr', 'constexpr')])
+def test_fix_leaked_keywords_strips_a_trailing_keyword(text, attr):
+    cd = E(f'<sectiondef><memberdef kind="variable"><type>{text}</type><name>v</name></memberdef></sectiondef>')
+    assert fixups.fix_leaked_keywords(cd) is True
+    m = require(cd.find('memberdef'))
+    assert require(m.find('type')).text == text.rsplit(' ', 1)[0]
+    assert m.get(attr) == 'yes'
+
+
+def test_fix_programlisting_strips_both_escapings_of_a_zero_width_joiner():
+    cd = E(
+        '<d><programlisting><codeline><highlight class="normal">'
+        'a&amp;amp;zwj;b &amp;zwj;c<sp/>d&amp;amp;zwj;e'
+        '</highlight></codeline></programlisting></d>'
+    )
+    assert fixups.fix_programlisting(cd) is True
+    assert ''.join(str(t) for t in cd.itertext()) == 'ab cde'
 
 
 def test_remove_duplicate_members():
@@ -303,6 +373,17 @@ def test_sort_userdefined_sections_by_header():
     )
     assert fixups.sort_userdefined_sections(cd) is True
     assert [require(s.find('header')).text for s in cd.findall('sectiondef')] == ['Ant', 'Zoo']
+
+
+def test_sort_userdefined_sections_accepts_an_empty_header():
+    cd = E(
+        '<compounddef>'
+        '<sectiondef kind="user-defined"><header>Zoo</header></sectiondef>'
+        '<sectiondef kind="user-defined"><header/></sectiondef>'
+        '</compounddef>'
+    )
+    assert fixups.sort_userdefined_sections(cd) is True
+    assert [require(s.find('header')).text for s in cd.findall('sectiondef')] == [None, 'Zoo']
 
 
 def test_fix_nested_tableofcontents_flattens():
@@ -541,3 +622,51 @@ def test_fix_leading_list_item_ignores_intro_text_before_list():
         '<itemizedlist><listitem><para>one</para></listitem></itemizedlist></para></compounddef>'
     )
     assert fixups.fix_leading_list_item(cd) is False
+
+
+_LIST = '<itemizedlist><listitem><para>one</para></listitem></itemizedlist>'
+
+
+@pytest.mark.parametrize('kind', ['see', 'note', 'return'])
+@pytest.mark.parametrize(
+    'before,after',
+    [
+        ('<simplesect kind="{}"><para/></simplesect> {}', '<simplesect kind="{}"><para>{}</para></simplesect>'),
+        ('<simplesect kind="{}"><para/></simplesect>{}text', '<simplesect kind="{}"><para>{}</para></simplesect>text'),
+        (
+            '<simplesect kind="{}"><para> </para></simplesect></para><para>{}',
+            '<simplesect kind="{}"><para>{}</para></simplesect>',
+        ),
+        (
+            '<simplesect kind="{}"><para/></simplesect></para><para>{}text',
+            '<simplesect kind="{}"><para>{}</para></simplesect></para><para>text',
+        ),
+    ],
+    ids=['list', 'list and text', 'list in the next paragraph', 'list and text in the next paragraph'],
+)
+def test_a_list_after_an_empty_block_moves_into_the_block(kind, before, after):
+    cd = E(f'<detaileddescription><para>{before.format(kind, _LIST)}</para></detaileddescription>')
+    assert fixups.move_lists_into_empty_blocks(cd) is True
+    assert etree.tostring(cd, encoding='unicode') == (
+        f'<detaileddescription><para>{after.format(kind, _LIST)}</para></detaileddescription>'
+    )
+    assert fixups.move_lists_into_empty_blocks(cd) is False
+
+
+@pytest.mark.parametrize(
+    'xml',
+    [
+        f'<simplesect kind="see"><para>a</para></simplesect>{_LIST}',
+        f'<simplesect kind="see"><para><ref refid="a">a</ref></para></simplesect>{_LIST}',
+        f'<simplesect kind="par"><title>Title</title><para/></simplesect>{_LIST}',
+        f'<simplesect kind="see"><para/></simplesect>text{_LIST}',
+        f'<simplesect kind="see"><para/></simplesect></para><para>text{_LIST}',
+        '<simplesect kind="see"><para/></simplesect></para><para>text',
+        '<simplesect kind="see"><para/></simplesect>',
+    ],
+)
+def test_a_list_that_does_not_belong_to_an_empty_block_does_not_move(xml):
+    xml = f'<detaileddescription><para>{xml}</para></detaileddescription>'
+    cd = E(xml)
+    assert fixups.move_lists_into_empty_blocks(cd) is False
+    assert etree.tostring(cd) == etree.tostring(E(xml))

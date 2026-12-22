@@ -7,15 +7,28 @@
 Unit tests for the standalone markdown input filter (poxy.mdfilter), wired into Doxygen via FILTER_PATTERNS.
 """
 
+import html
+import os
+import re
+import subprocess
+import sys
+
+import pytest
+
+from poxy import mdfilter
+from poxy.defaults import Defaults
 from poxy.mdfilter import (
     SENTINEL_AMP,
     SENTINEL_AT,
     SENTINEL_HEX,
+    SENTINEL_LINK,
     label_headings,
     normalize_toc_directives,
     preprocess,
     promote_headings,
     protect_entities,
+    protect_links,
+    restore_entities,
     setext_to_atx,
     slugify,
     split_heading_label,
@@ -97,20 +110,63 @@ def test_noop_when_no_list():
     assert strip_handrolled_toc(text) == text
 
 
+def test_a_handrolled_toc_in_a_code_fence_is_not_a_toc():
+    text = '# T\n\n```md\n- [A](#a)\n- [B](#b)\n```\n'
+    assert strip_handrolled_toc(text) == text
+
+
+def test_a_toc_directive_in_a_code_fence_does_not_count_as_the_toc():
+    text = '# T\n\n- [A](#a)\n- [B](#b)\n\n```\n@tableofcontents\n```\n'
+    assert strip_handrolled_toc(text) == '# T\n\n@tableofcontents\n\n```\n@tableofcontents\n```\n'
+
+
+def test_stripping_a_handrolled_toc_does_not_collapse_blank_lines_in_code():
+    code = '```\na\n\n\n\nb\n```\n'
+    assert strip_handrolled_toc(f'# T\n\n- [A](#a)\n- [B](#b)\n\n{code}').endswith(code)
+
+
+@pytest.mark.parametrize('directive', ['[TOC]', '@tableofcontents{HTML:2}'])
+def test_toc_directives_in_a_code_fence_are_not_retargeted(directive):
+    text = f'# T\n\n```md\n{directive}\n```\n'
+    assert normalize_toc_directives(text) == text
+
+
 # ----------------------------------------------------------------------------------------------------------------------
 # protect_entities (hide &amp; / &#x..; behind underscore-free sentinels so doxygen doesn't mangle them)
 # ----------------------------------------------------------------------------------------------------------------------
 
 
-def test_protect_entities_replaces_amp_and_hex():
-    out = protect_entities('a &amp; b and a heart &#x2764; here')
-    assert out == f'a {SENTINEL_AMP} b and a heart {SENTINEL_HEX}2764 here'
-    assert '&amp;' not in out and '&#x' not in out
+@pytest.mark.parametrize('entity', ['&amp;', '&#x2764;', '&#x9;', '&#x1F600;', '&#8212;', '&#128512;'])
+def test_protect_entities_hides_and_restores_an_entity(entity):
+    text = f'a {entity} b'
+    assert '&' not in protect_entities(text)
+    assert restore_entities(protect_entities(text)) == html.unescape(text)
+
+
+@pytest.mark.parametrize('text', ['Caf&#xE9;e', 'gr&#xFC;&#xDF;en', 'a&#8212;2', 'x&#xE9;z'])
+def test_a_restored_entity_does_not_absorb_the_text_after_it(text):
+    assert restore_entities(protect_entities(text)) == html.unescape(text)
+
+
+@pytest.mark.parametrize('code', ['`&amp; &#8212;`', '``a ` &lt;``', '`a && b`'])
+def test_an_entity_in_a_code_span_is_literal_text(code):
+    assert not re.search(r'&#?\w+;', protect_entities(code))
+    assert restore_entities(protect_entities(code)) == code
+
+
+@pytest.mark.parametrize('code', ['```html\n&amp; &#xA9;\n```', '@code{.html}\n&amp;\n@endcode'])
+def test_protect_entities_ignores_code_blocks(code):
+    text = f'before\n\n{code}\n\nafter'
+    assert protect_entities(text) == text
+
+
+def test_protect_entities_still_applies_between_code_spans():
+    assert protect_entities('`a` &amp; `b`') == f'`a` {SENTINEL_AMP} `b`'
 
 
 def test_sentinels_are_underscore_free_so_mcss_add_wbr_leaves_them_intact():
     # m.css's add_wbr() injects <wbr/> at '_', '::' and '/'; the sentinels must contain none of those
-    for s in (SENTINEL_AMP, SENTINEL_AT, SENTINEL_HEX):
+    for s in (SENTINEL_AMP, SENTINEL_AT, SENTINEL_HEX, SENTINEL_LINK):
         assert '_' not in s and '::' not in s and '/' not in s
 
 
@@ -119,13 +175,52 @@ def test_protect_entities_leaves_bare_text_alone():
     assert protect_entities(text) == text
 
 
-def test_restore_fixer_reverses_all_sentinels():
-    from poxy.fixers import RestoreMarkdownSentinels
-
+def test_restore_entities_reverses_all_sentinels():
     # &amp; and &#x..; come from protect_entities; the @ sentinel is injected by the changelog path
     protected = protect_entities('a &amp; b, heart &#x2764;') + f' at {SENTINEL_AT} here'
-    restored = RestoreMarkdownSentinels()(None, protected, None)  # type: ignore[arg-type]
-    assert restored == 'a &amp; b, heart &#x2764; at @ here'
+    assert restore_entities(protected) == 'a & b, heart \N{HEAVY BLACK HEART} at @ here'
+
+
+@pytest.mark.parametrize(
+    'before,after',
+    [
+        ('[x](', '/a)'),
+        ('[x](', '/a "title")'),
+        ('[x]( ', '/a )'),
+        ('[x](<', '/a b>)'),
+        ('[x](', '/)'),
+        ('[x](', '//example.com/a)'),
+        ('[x](', '.clang-format)'),
+        ('[a [b] c](', '/a)'),
+        ('[![alt](/b.png)](', '/b.png)'),
+        ('text [x][ref]\n\n[ref]: ', '/a "title"'),
+    ],
+)
+def test_protect_links(before, after):
+    protected = f'{before}{SENTINEL_LINK}{after}'
+    assert protect_links(before + after) == protected
+    assert protect_links(protected) == protected
+    assert restore_entities(protected) == before + after
+
+
+@pytest.mark.parametrize(
+    'text',
+    [
+        '[x](a/b)',
+        '[x](./a)',
+        '[x](#a)',
+        '[x](https://example.com/a)',
+        '[x](/a.md)',
+        '![x](/a.png)',
+        '![a [b] c](/a.png)',
+        '[ref]: /a.png',
+        r'\[x\](/a)',
+        '`[x](/a)`',
+        '```\n[x](/a)\n```',
+    ],
+)
+def test_protect_links_ignores(text):
+    assert protect_links(text) == text
 
 
 def test_slugify_reduces_markup_to_bare_anchor():
@@ -228,8 +323,51 @@ def test_label_headings_skips_fenced_code():
     assert label_headings(fenced) == fenced
 
 
+@pytest.mark.parametrize(
+    'begin,end',
+    [
+        ('@code{.py}', '@endcode'),
+        ('\\code', '\\endcode'),
+        ('@verbatim', '@endverbatim'),
+        ('@python', '@endpython'),
+        ('@bash', '@ebash'),
+        ('@cmake', '@endcode'),
+    ],
+)
+def test_headings_skip_doxygen_code_commands(begin, end):
+    text = f'{begin}\n# a comment\n---\n{end}\n'
+    assert label_headings(setext_to_atx(text)) == text
+    assert label_headings(f'{text}\n# A\n') == f'{text}\n# A {{#a}}\n'
+
+
+@pytest.mark.parametrize('line', ['@code x @endcode', '@bash with no closing command', '@codeinclude x'])
+def test_a_line_that_opens_no_code_block_does_not_hide_the_headings_after_it(line):
+    assert label_headings(f'{line}\n\n# A\n') == f'{line}\n\n# A {{#a}}\n'
+
+
+def test_every_builtin_code_alias_is_known_to_the_filter():
+    # mdfilter.py is not allowed to import poxy.defaults
+    for name, value in Defaults.aliases.items():
+        if value.startswith('@code'):
+            assert mdfilter.fence_mask([f'@{name}', '# x', f'@end{name}']) == [True, True, True], name
+        elif value == '@endcode':
+            assert mdfilter.fence_mask(['@code', f'@{name}', 'x']) == [True, True, False], name
+
+
 def test_preprocess_labels_headings_before_entities_are_hidden():
     # slugs must come from the real heading text, not from a sentinel
     out = preprocess('# Title\n\n## A &amp; B\n')
     assert '{#a_amp_b}' in out
     assert SENTINEL_AMP not in out[out.index('{#') :]
+
+
+def test_filter_output_is_utf8_in_any_locale(tmp_path):
+    source = tmp_path / 'x.md'
+    source.write_text('# T\n\na \N{RIGHTWARDS ARROW} b\n', encoding='utf-8')
+    result = subprocess.run(
+        [sys.executable, mdfilter.__file__, str(source)],
+        env={**os.environ, 'PYTHONIOENCODING': 'cp1252', 'PYTHONUTF8': '0'},
+        capture_output=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert re.search('a \N{RIGHTWARDS ARROW} b', result.stdout.decode('utf-8'))

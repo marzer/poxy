@@ -18,6 +18,7 @@ from .mdfilter import (
     label_headings,
     promote_headings,
     protect_entities,
+    protect_links,
     setext_to_atx,
     split_heading_label,
 )
@@ -56,7 +57,7 @@ def markdown_to_dox(
             text = text[m.end() :]
 
     text = promote_headings(label_headings(text, page_id))
-    text = protect_entities(text).strip('\n')
+    text = protect_links(protect_entities(text)).strip('\n')
 
     out = [rf'/// @page {page_id} {escape_command_chars(title)}']
     if brief:

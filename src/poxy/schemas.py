@@ -52,13 +52,17 @@ def ValueOrArray(typ, name='', length=None):
 
 
 def Stripped(typ, allow_empty=True, name=''):
-    if not name:
-        name = 'value'
+    global py2toml
     # schema's And/Or/Use accept heterogeneous args by design but their type hints model this poorly
     return And(
-        And(typ, Use(lambda x: x.strip())),  # pyright: ignore[reportArgumentType]
-        (lambda x: True) if allow_empty else (lambda x: len(x) > 0),
-        error=rf'{name} cannot be blank',
+        And(
+            typ,
+            Use(lambda x: x.strip()),  # pyright: ignore[reportArgumentType]
+            error=rf'{name + ": " if name else ""}expected {py2toml[typ]}',
+        ),
+        And(  # pyright: ignore[reportArgumentType]
+            lambda x: allow_empty or len(x) > 0, error=rf'{name or "value"} cannot be blank'
+        ),
     )
 
 

@@ -12,13 +12,16 @@ sections are not exercised by the end-to-end snapshot projects), protecting it a
 __read_config is refactored.
 """
 
+import datetime
+import re
 import shutil
 from pathlib import Path
 
 import pytest
-from utils import doxygen_available
+from utils import doxygen_available, make_context
 
-from poxy.project import Context
+from poxy.project import Context, cached_tagfile_path
+from poxy.schemas import SchemaError
 from poxy.utils import Error
 
 # no doxygen is run, but Context resolves the binary while building itself
@@ -250,24 +253,138 @@ def test_tagfiles_record_uri_unresolved(ctx):
     assert ctx.unresolved_tagfiles is True
 
 
-def blog_context(tmp_path, config="name = 'p'\n"):
-    (tmp_path / 'poxy.toml').write_text(config)
-    return Context(
-        config_path=tmp_path / 'poxy.toml',
-        output_dir=tmp_path,
-        output_html=True,
-        output_xml=False,
-        threads=1,
-        cleanup=False,
-        verbose=False,
-        logger=None,
-        html_include=None,
-        html_exclude=None,
-        treat_warnings_as_errors=False,
-        theme=None,
-        copy_assets=False,
-        temp_dir=tmp_path / 'temp',
-    )
+@pytest.mark.parametrize('cpp', ["'c++20'", "'latest'", "'2024'", '-20'])
+def test_an_unknown_cpp_version_is_an_error(tmp_path, cpp):
+    with pytest.raises(Error, match='is not a valid cpp standard version'):
+        make_context(tmp_path, f'cpp = {cpp}\n')
+
+
+@pytest.mark.parametrize('cpp,expected', [("'20'", 2020), ('98', 1998), ('2003', 2003), ("'023'", 2023)])
+def test_known_cpp_versions(tmp_path, cpp, expected):
+    assert make_context(tmp_path, f'cpp = {cpp}\n').cpp == expected
+
+
+def test_malformed_toml_is_reported_against_the_config_file(tmp_path):
+    with pytest.raises(Error, match=r'could not parse .*poxy\.toml'):
+        make_context(tmp_path, "name = 'p\n")
+
+
+@pytest.mark.parametrize(
+    'config,option',
+    [
+        ("[autolinks]\n'(' = 'https://example.com'\n", 'autolinks'),
+        ("[code_blocks]\ntypes = '('\n", 'code_blocks.types'),
+        ("[code_blocks]\nfunctions = ['ok', 'a)|(b']\n", 'code_blocks.functions'),
+        ("[sources]\npaths = '.'\nignore = '('\n", 'sources.ignore'),
+        ("[examples]\npaths = '.'\nignore = '*'\n", 'examples.ignore'),
+    ],
+)
+def test_an_invalid_regular_expression_names_its_option(tmp_path, config, option):
+    with pytest.raises(Error, match=rf'^{re.escape(option)}: .*not a valid regular expression'):
+        make_context(tmp_path, config)
+
+
+@pytest.mark.parametrize('arg,option', [('html_include', '--ppinclude'), ('html_exclude', '--ppexclude')])
+def test_an_invalid_regular_expression_names_its_command_line_option(tmp_path, arg, option):
+    with pytest.raises(Error, match=rf'^{option}: .*not a valid regular expression'):
+        make_context(tmp_path, **{arg: '('})
+
+
+@pytest.mark.parametrize('option', ['name', 'author', 'description', 'github', 'site_url', 'html_header'])
+def test_a_string_option_with_the_wrong_type_is_named(tmp_path, option):
+    with pytest.raises(SchemaError, match=f'^{option}: expected string$'):
+        make_context(tmp_path, f'{option} = 5\n')
+
+
+def test_two_pages_with_the_same_id_are_an_error(tmp_path):
+    with pytest.raises(Error, match=r"'My Page'.*'my-page'.*my_page"):
+        make_context(tmp_path, "[pages]\n'My Page' = { url = 'https://a.b' }\n'my-page' = { url = 'https://c.d' }\n")
+
+
+def test_a_missing_local_tagfile_is_an_error(tmp_path):
+    with pytest.raises(Error, match=r'^tagfiles: .*missing\.xml did not exist or was not a file'):
+        make_context(tmp_path, "[tagfiles]\n'missing.xml' = 'https://example.com'\n")
+
+
+def test_a_local_tagfile_is_relative_to_the_config_file(tmp_path):
+    (tmp_path / 'a.xml').write_text('<tagfile/>')
+    ctx = make_context(tmp_path, "[tagfiles]\n'a.xml' = 'https://example.com'\n")
+    assert ctx.tagfiles[str(tmp_path / 'a.xml')] == (tmp_path / 'a.xml', 'https://example.com')
+
+
+def test_cached_tagfiles_from_different_years_have_different_names():
+    # 2025-12-29 is in the first week of 2026
+    dates = [datetime.datetime(2025, 1, 1), datetime.datetime(2025, 12, 29)]
+    assert len({cached_tagfile_path('https://example.com/x.xml', d) for d in dates}) == 2
+
+
+@pytest.mark.parametrize('name', ['TCP/IP', 'a\\\\b', 'C: <x>?', '..'])
+def test_the_tagfile_name_is_a_single_path_component(tmp_path, name):
+    ctx = make_context(tmp_path, f'name = "{name}"\n')
+    assert ctx.tagfile_path.parent == ctx.temp_dir
+    assert re.fullmatch(r'[\w.]+\.tagfile\.xml', ctx.tagfile_path.name)
+
+
+def test_the_tagfile_name_only_replaces_unsafe_characters(tmp_path):
+    # other projects link to this file
+    assert make_context(tmp_path, "name = 'my toml++'\n").tagfile_path.name == 'my_toml++.tagfile.xml'
+
+
+def test_a_failed_context_deletes_its_temp_dir(tmp_path):
+    with pytest.raises(Error):
+        make_context(tmp_path, 'cpp = 1\n', cleanup=True)
+    assert not (tmp_path / 'temp').exists()
+
+
+def test_verbose_output_shows_the_configured_values(tmp_path):
+    log = []
+    config = "twitter = 'tweeter'\nsponsor = 'https://sponsor.me'\n[warnings]\nundocumented = true\n"
+    make_context(tmp_path, config, verbose=True, logger=log.append)
+    lines = [' '.join(line.split()) for line in log]
+    assert 'Context.twitter: tweeter' in lines
+    assert 'Context.sponsorship_uri: https://sponsor.me' in lines
+    assert 'Context.warnings.undocumented: True' in lines
+
+
+def write_post(tmp_path, name='2026-01-15_hello', front_matter=''):
+    (tmp_path / 'blog').mkdir(exist_ok=True)
+    path = tmp_path / 'blog' / f'{name}.md'
+    path.write_text(f'{front_matter}# Hello\n\nProse.\n')
+    return path
+
+
+def test_a_draft_is_hidden_from_doxygen(tmp_path):
+    draft = write_post(tmp_path, front_matter='+++\ndraft = true\n+++\n\n')
+    ctx = make_context(tmp_path, "[sources]\nrecursive_paths = ['.']\n")
+    assert ctx.blog_posts == []
+    assert draft in ctx.source_excludes
+
+
+BLOG_LINK = '<a href="blog.html">Blog</a>'
+
+
+def test_the_blog_link_is_placed_by_hand(tmp_path):
+    write_post(tmp_path)
+    ctx = make_context(tmp_path, "navbar = ['files', 'blog', 'classes']\ntheme = 'custom'\n[blog]\nnavbar = false\n")
+    assert ctx.navbar == ('files', BLOG_LINK, 'classes')
+
+
+def test_the_blog_link_is_appended_by_default(tmp_path):
+    write_post(tmp_path)
+    ctx = make_context(tmp_path, "navbar = ['blog', 'files', 'classes']\ntheme = 'custom'\n")
+    assert ctx.navbar == ('files', 'classes', BLOG_LINK)
+
+
+def test_all_navbar_links_does_not_override_the_blog_navbar_option(tmp_path):
+    write_post(tmp_path)
+    ctx = make_context(tmp_path, "navbar = 'all'\n[blog]\nnavbar = false\n")
+    assert BLOG_LINK not in ctx.navbar
+
+
+@pytest.mark.parametrize('navbar', ["['files']", "['files', 'blog']"])
+def test_the_navbar_has_no_blog_link_without_posts(tmp_path, navbar):
+    ctx = make_context(tmp_path, f"navbar = {navbar}\ntheme = 'custom'\n[blog]\nnavbar = false\n")
+    assert ctx.navbar == ('files',)
 
 
 def test_a_directory_post_with_no_title_anywhere_is_an_error(tmp_path):
@@ -275,13 +392,13 @@ def test_a_directory_post_with_no_title_anywhere_is_an_error(tmp_path):
     (tmp_path / 'blog' / '2026-01-15').mkdir(parents=True)
     (tmp_path / 'blog' / '2026-01-15' / 'index.md').write_text('Just prose, no heading.\n')
     with pytest.raises(Error, match='no title'):
-        blog_context(tmp_path)
+        make_context(tmp_path)
 
 
 def test_a_post_url_follows_its_file_name_not_its_title(tmp_path):
     (tmp_path / 'blog').mkdir()
     (tmp_path / 'blog' / '2026-01-15_hello.md').write_text('# Something Else Entirely\n\nProse.\n')
-    ctx = blog_context(tmp_path)
+    ctx = make_context(tmp_path)
     assert set(ctx.blog_pages) == {'blog_2026_01_15_hello.html'}
     assert ctx.blog_pages['blog_2026_01_15_hello.html']['title'] == 'Something Else Entirely'
 
@@ -290,14 +407,14 @@ def test_a_day_directory_puts_its_index_on_the_bare_date(tmp_path):
     (tmp_path / 'blog' / '2026-01-15').mkdir(parents=True)
     (tmp_path / 'blog' / '2026-01-15' / 'index.md').write_text('# Hello\n\nProse.\n')
     (tmp_path / 'blog' / '2026-01-15' / 'second.md').write_text('# Second\n\nProse.\n')
-    ctx = blog_context(tmp_path)
+    ctx = make_context(tmp_path)
     assert set(ctx.blog_pages) == {'blog_2026_01_15.html', 'blog_2026_01_15_second.html'}
 
 
 def test_front_matter_slug_still_overrides_the_file_name(tmp_path):
     (tmp_path / 'blog').mkdir()
     (tmp_path / 'blog' / '2026-01-15_hello.md').write_text('+++\nslug = "pinned"\n+++\n\n# Hello\n\nProse.\n')
-    ctx = blog_context(tmp_path)
+    ctx = make_context(tmp_path)
     assert set(ctx.blog_pages) == {'blog_2026_01_15_pinned.html'}
 
 
@@ -306,7 +423,7 @@ def test_generated_pages_are_named_individually_in_the_sources(tmp_path):
     # generated pages have to be named one by one: this list omits '*.dox' and must not lose the blog
     (tmp_path / 'blog').mkdir()
     (tmp_path / 'blog' / '2026-01-15_hello.md').write_text('# Hello\n\nProse.\n')
-    ctx = blog_context(tmp_path, "name = 'p'\n\n[sources]\npatterns = ['*.md']\n")
+    ctx = make_context(tmp_path, "name = 'p'\n\n[sources]\npatterns = ['*.md']\n")
     assert ctx.sources.patterns == {'*.md'}  # the user's list is left exactly as written
     generated = sorted(f for f in ctx.temp_pages_dir.iterdir() if f.is_file())
     assert [f.name for f in generated] == ['poxy_blog_blog_2026_01_15_hello.dox', 'poxy_blog_index.dox']

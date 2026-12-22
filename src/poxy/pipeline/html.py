@@ -10,6 +10,7 @@ parallel HTML fixers over m.css's output.
 
 import concurrent.futures as futures
 import html
+import math
 from io import StringIO
 
 from .. import fixers, paths, soup
@@ -29,11 +30,12 @@ def preprocess_mcss_config(context: Context):
         # stylesheets
         for stylesheet in context.stylesheets:
             assert stylesheet is not None
-            html_header += f'<link href="{stylesheet}" rel="stylesheet" referrerpolicy="no-referrer" />\n'
+            href = html.escape(str(stylesheet), quote=True)
+            html_header += f'<link href="{href}" rel="stylesheet" referrerpolicy="no-referrer" />\n'
         # scripts
         for script in context.scripts:
             assert script is not None
-            html_header += f'<script src="{script}"></script>\n'
+            html_header += f'<script src="{html.escape(str(script), quote=True)}"></script>\n'
         if context.theme != r'custom':
             assert context.theme is not None
             html_header += f'<script>initialize_theme("{context.theme}");</script>\n'
@@ -41,6 +43,8 @@ def preprocess_mcss_config(context: Context):
         # metadata
         def add_meta_kvp(key_name, key, content):
             nonlocal html_header
+            key = html.escape(str(key), quote=True)
+            content = html.escape(str(content), quote=True)
             html_header += f'<meta {key_name}="{key}" content="{content}">\n'
 
         add_meta = lambda key, content: add_meta_kvp(r'name', key, content)
@@ -82,7 +86,7 @@ def preprocess_mcss_config(context: Context):
         for name, content in context.meta_tags.items():
             add_meta(name, content)
         # feed autodiscovery
-        if context.blog_posts and context.blog.feed and context.site_url and not context.no_site_artefacts:
+        if context.has_feed:
             title = html.escape(rf'{context.name} blog' if context.name else r'Blog', quote=True)
             html_header += f'<link rel="alternate" type="application/rss+xml" title="{title}" href="feed.xml">\n'
         # html_header
@@ -92,18 +96,18 @@ def preprocess_mcss_config(context: Context):
 
     # build + write conf.py
     with StringIO(newline='\n') as conf_py:
-        conf = lambda s='', end='\n': print(reindent(s, indent=''), file=conf_py, end=end)
+        conf = lambda s='', end='\n': print(s, file=conf_py, end=end)
 
         # basic properties
-        conf(rf"DOXYFILE = r'{context.doxyfile_path}'")
+        conf(rf"DOXYFILE = {str(context.doxyfile_path)!r}")
         conf(r"STYLESHEETS = []")  # suppress the default behaviour
-        conf(rf'HTML_HEADER = """{html_header}"""')
+        conf(rf'HTML_HEADER = {html_header!r}')
         if context.theme == r'dark':
             conf(r"THEME_COLOR = '#22272e'")
         elif context.theme == r'light':
             conf(r"THEME_COLOR = '#cb4b16'")
         if context.favicon:
-            conf(rf"FAVICON = r'{context.favicon}'")
+            conf(rf"FAVICON = {str(context.favicon)!r}")
         elif context.theme == r'dark':
             conf(rf"FAVICON = 'favicon-dark.png'")
         elif context.theme == r'light':
@@ -207,15 +211,14 @@ def preprocess_mcss_config(context: Context):
                 elif bar[i] == r'version':
                     bar[i] = (rf'<span class="poxy-navbar-version-selector">FIXME</span>', [])
                 elif bar[i] in context.compounds:
-                    bar[i] = (
-                        rf'<a href="{context.compounds[bar[i]]["filename"]}">{context.compounds[bar[i]]["title"]}</a>',
-                        [],
-                    )
+                    compound = context.compounds[bar[i]]
+                    bar[i] = (rf'<a href="{compound["filename"]}">{html.escape(compound["title"])}</a>', [])
                 elif re.search(r'^\s*<\s*[aA]\s+', bar[i]):
                     bar[i] = (bar[i], [])
                 elif re.search(r'[.]html?\s*$', bar[i], flags=re.I) and not is_uri(bar[i]):
                     if bar[i] in context.compound_pages:
-                        bar[i] = (rf'<a href="{bar[i]}">{context.compound_pages[bar[i]]["title"]}</a>', [])
+                        title = html.escape(context.compound_pages[bar[i]][r'title'])
+                        bar[i] = (rf'<a href="{bar[i]}">{title}</a>', [])
                     else:
                         bar[i] = (rf'<a href="{bar[i]}">{bar[i]}</a>', [])
             bar = [b for b in bar if b is not None]
@@ -245,7 +248,7 @@ def preprocess_mcss_config(context: Context):
             footer.append(rf'<a href="{context.sponsorship_uri}" class="sponsor" target="_blank">Become a sponsor</a>')
         if context.changelog:
             footer.append(rf'<a href="poxy_changelog.html">Changelog</a>')
-        if context.blog_posts and context.blog.feed and context.site_url and not context.no_site_artefacts:
+        if context.has_feed:
             footer.append(rf'<a href="feed.xml" type="application/rss+xml">Feed</a>')
         if context.license and context.license[r'uri']:
             footer.append(rf'<a href="{context.license["uri"]}" target="_blank">License</a>')
@@ -255,11 +258,11 @@ def preprocess_mcss_config(context: Context):
             )
         if footer:
             for i in range(1, len(footer)):
-                footer[i] = r' &bull; ' + footer[i]
+                footer[i] = r'&bull; ' + footer[i]
             footer.append(r'<br><br>')
         footer.append(r'Site generated using <a href="https://github.com/marzer/poxy/">Poxy</a>')
         for i in range(len(footer)):
-            conf(rf"    {footer[i]}")
+            conf(footer[i])
         conf(r"'''")
 
         conf_py_text = conf_py.getvalue()
@@ -267,10 +270,11 @@ def preprocess_mcss_config(context: Context):
         context.verbose(conf_py_text, indent=r'   ')
 
         # write conf.py
-        context.verbose(rf'Writing {context.mcss_conf_path}')
-        with open(context.mcss_conf_path, r'w', encoding=r'utf-8', newline='\n') as f:
-            f.write(conf_py_text)
+        write_text(context.mcss_conf_path, conf_py_text, logger=context.verbose_logger)
 
+
+# below this a worker process takes longer to start than it saves
+_HTML_BYTES_PER_WORKER = 512 * 1024
 
 _worker_context = None
 
@@ -304,7 +308,7 @@ def postprocess_html_file(path, context: typing.Optional[Context] = None):
             return
         assert text is not None
         assert context is not None
-        html = soup.HTMLDocument(text, logger=context.verbose_logger)
+        html = soup.HTMLDocument(text)
 
     def switch_to_text():
         nonlocal context
@@ -312,7 +316,6 @@ def postprocess_html_file(path, context: typing.Optional[Context] = None):
         nonlocal html
         if html is None:
             return
-        html.smooth()
         text = str(html)
         html = None
 
@@ -336,9 +339,7 @@ def postprocess_html_file(path, context: typing.Optional[Context] = None):
 
         if changed:
             switch_to_text()
-            context.verbose(rf'Writing {path}')
-            with open(path, 'w', encoding='utf-8', newline='\n') as f:
-                f.write(text)
+            write_text(path, text, logger=context.verbose_logger)
 
     except Exception as e:
         context.info(rf'{type(e).__name__} raised while post-processing {path}')
@@ -348,19 +349,22 @@ def postprocess_html_file(path, context: typing.Optional[Context] = None):
         raise
 
 
-def postprocess_html(context: Context):
+def postprocess_html(context: Context, pages: typing.Sequence[Path]):
+    """Runs the fixers over the pages generated by m.css. Any other HTML in the output belongs to the user."""
     assert context is not None
     assert isinstance(context, Context)
 
-    files = filter_filenames(
-        get_all_files(context.html_dir, any=('*.html', '*.htm')), context.html_include, context.html_exclude
-    )
+    files = filter_filenames(pages, context.html_include, context.html_exclude)
     if not files:
         return
 
     context.fixers = fixers.create_all()
 
-    threads = min(len(files), context.threads, 16)
+    # largest first, so a big page isn't left until the end
+    sizes = {file: file.stat().st_size for file in files}
+    files = sorted(files, key=lambda file: sizes[file], reverse=True)
+
+    threads = min(math.ceil(sum(sizes.values()) / _HTML_BYTES_PER_WORKER), len(files), context.threads, 16)
     context.info(rf'Post-processing {len(files)} HTML files on {threads} thread{"s" if threads > 1 else ""}...')
     if threads > 1:
         with futures.ProcessPoolExecutor(

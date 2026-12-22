@@ -71,6 +71,7 @@ see [`implementation_headers`](configuration.md#implementation_headers).
 - SVGs are inlined, so they can take advantage of [`currentColor`] and follow the active theme.
 - Fonts are self-hosted, so a built site makes no external font requests.
 - Configured `#include` prefixes can be stripped from the include line shown on each page.
+- On wide screens the table of contents floats beside the page and highlights the section you are reading.
 - [Tabbed content blocks](aliases.md#tabbed-content) for showing, for example, one snippet in several
   languages.
 - Images in page content open full-size in an overlay when clicked; see [`lightbox`](configuration.md#lightbox).
@@ -113,7 +114,8 @@ see [`implementation_headers`](configuration.md#implementation_headers).
 - A [blog](blog.md) can be built alongside the API documentation: markdown posts with TOML front matter,
   a dated index, tags, drafts, per-post media, an RSS feed and a sitemap. Posts can `@ref` your C++
   symbols, which is most of the reason to keep the blog in the docs at all.
-- A git-tag-based semver version switcher can be added to the generated HTML (`--git-tags`).
+- The documentation of [many versions](../README.md#multiple-versions) can be built at once from git tags, with a
+  version switcher in the navbar (`--git-tags`).
 - Built-in [`navbar`](configuration.md#navbar), [`badges`](configuration.md#badges) and sponsor / social
   links.
 - `--bug-report` captures all output in a zip file to make issues easier to report.

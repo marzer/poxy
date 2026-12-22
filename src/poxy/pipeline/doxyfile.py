@@ -259,6 +259,38 @@ def preprocess_doxyfile(context: Context):
         context.verbose(df.get_text(), indent=r'    ')
 
 
+def link_repo_references(text: str, repo) -> str:
+    """Turns the issues (#1), pull requests (!1) and users (@name) named in some markdown into links."""
+    defined_labels = re.findall(r'^ {0,3}\[([^\]\n]+)\]:', text, flags=re.M)
+    # the first group is the text that has a '#', '!' or '@' for another reason
+    pattern = re.compile(
+        r'('
+        r'!?\[(?:[^\[\]\n]|\n(?!\s*\n)|\[[^\[\]\n]*\])*\](?:\([^()\n]*\)|\[[^\[\]\n]*\])'  # link or image
+        + ''.join(rf'|\[{re.escape(label)}\](?!:)' for label in defined_labels)
+        + r'|^ {0,3}\[[^\]\n]+\]:.*$'  # link definition
+        r'|</?[a-zA-Z][^<>\n]*>'  # html tag or autolink
+        r'|[a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>]+'
+        r'|&#\w+;'
+        r'|\{#[^}\n]*\}'  # heading label
+        r')'
+        r'|(?<![\w\\&/#@!.-])(?:#(?P<issue>[1-9][0-9]*)(?!\w)|!(?P<pull>[1-9][0-9]*)(?!\w)|@(?P<user>[a-zA-Z0-9_-]+))',
+        flags=re.M,
+    )
+
+    def link(m) -> str:
+        if m[1] is not None:
+            return m[0]
+        if m[r'issue']:
+            uri = repo.make_issue_uri(m[r'issue'])
+        elif m[r'pull']:
+            uri = repo.make_pull_request_uri(m[r'pull'])
+        else:
+            uri = repo.make_user_uri(m[r'user'])
+        return rf'[{m[0]}]({uri})'
+
+    return mdfilter.sub_outside_code(pattern, link, text)
+
+
 def preprocess_temp_pages(context: Context):
     assert context is not None
     assert isinstance(context, Context)
@@ -287,10 +319,7 @@ def preprocess_temp_pages(context: Context):
             # skip_title because markdown_to_dox consumes the leading heading as the page title
             text = mdfilter.label_headings(mdfilter.setext_to_atx(text), r'poxy_changelog', skip_title=True)
             if context.repo:
-                repo = context.repo
-                text = re.sub(r'#([0-9]+)', lambda m: rf'[#{m[1]}]({repo.make_issue_uri(m[1])})', text)
-                text = re.sub(r'!([0-9]+)', lambda m: rf'[!{m[1]}]({repo.make_pull_request_uri(m[1])})', text)
-                text = re.sub(r'@([a-zA-Z0-9_-]+)', lambda m: rf'[@{m[1]}]({repo.make_user_uri(m[1])})', text)
+                text = link_repo_references(text, context.repo)
 
             # a .dox is not matched by FILTER_PATTERNS, so the entity protection mdfilter would have
             # applied to a .md has to happen here instead
@@ -298,9 +327,7 @@ def preprocess_temp_pages(context: Context):
             text = mdfilter.protect_entities(text)
             text = dox.markdown_to_dox(text, r'poxy_changelog', r'Changelog', toc=True)
 
-        context.verbose(rf'Writing {path}')
-        with open(path, r'w', encoding=r'utf-8', newline='\n') as f:
-            f.write(text)
+        write_text(path, text, logger=context.verbose_logger)
 
 
 def tagfile_text_is_valid(text: str) -> bool:
@@ -318,6 +345,18 @@ def tagfile_text_is_valid(text: str) -> bool:
     except Exception:
         return False
     return etree.QName(root.tag).localname == 'tagfile'
+
+
+def write_cached_tagfile(file: Path, text: str, logger=None):
+    """Writes the file in one step. Other poxy processes can read it at the same time."""
+    temp_file = file.with_name(rf'{file.name}.{os.getpid()}')
+    write_text(temp_file, text, logger=logger)
+    try:
+        os.replace(temp_file, file)
+    except PermissionError:  # on windows, when another process wrote the file first and has it open
+        temp_file.unlink()
+        if not file.exists():
+            raise
 
 
 def preprocess_tagfiles(context: Context):
@@ -343,33 +382,34 @@ def preprocess_tagfiles(context: Context):
                                 rf"no GitHub token available (set $GH_TOKEN/$GITHUB_TOKEN or run 'gh auth login'); "
                                 rf"trying unauthenticated"
                             )
-                    # always resolve the dest (it isn't cached), but only fetch the tagfile when it's missing
-                    text, dest = _resolve_github_tagfile(context, str(source), dest, token, fetch=not file.exists())
-                    context.tagfiles[source] = (file, dest)
-                    if text is None:  # dest resolved above; tagfile content already cached
-                        continue
-                else:
-                    if file.exists():
-                        continue
-                    context.verbose(rf'Downloading {source}')
-                    text = download_text(str(source), timeout=30)
+                context.tagfiles[source] = (file, _cache_tagfile(context, str(source), file, dest, token))
             except Exception as ex:
                 context.warning(rf"could not download tagfile from '{source}': {ex}; skipping it")
                 invalid_sources.append(source)
-                continue
-            if not tagfile_text_is_valid(text):
-                context.warning(
-                    rf"the file downloaded from '{source}' was not a valid Doxygen tagfile "
-                    rf"(the server may have returned an error page); skipping it"
-                )
-                invalid_sources.append(source)
-                continue
-            context.verbose(rf'Writing {file}')
-            with open(file, 'w', encoding='utf-8', newline='\n') as f:
-                f.write(text)
     # drop the bad ones so they're not written into the Doxyfile's TAGFILES
     for source in invalid_sources:
         del context.tagfiles[source]
+
+
+def _cache_tagfile(context: Context, source: str, file: Path, dest: str, token) -> str:
+    """Downloads a tagfile if it is not in the cache. Returns the link base (dest)."""
+    is_github = is_github_uri(source)
+    if not file.exists():
+        # --git-tags builds versions at the same time, and most of them have the same tagfiles
+        with interprocess_lock(file.with_suffix(r'.lock'), timeout=60):
+            if not file.exists():
+                context.verbose(rf'Downloading {source}')
+                if is_github:
+                    text, dest = _resolve_github_tagfile(context, source, dest, token, fetch=True)
+                else:
+                    text = download_text(source, timeout=30)
+                if text is None or not tagfile_text_is_valid(text):
+                    raise Error(r'it was not a valid Doxygen tagfile (the server may have returned an error page)')
+                write_cached_tagfile(file, text, logger=context.verbose_logger)
+                return dest
+    if is_github:
+        _, dest = _resolve_github_tagfile(context, source, dest, token, fetch=False)
+    return dest
 
 
 def _resolve_github_tagfile(context: Context, source: str, dest: str, token, fetch: bool):

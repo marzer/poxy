@@ -23,7 +23,7 @@
 			<sect1 id="index_1poxy_main_page_usage">
 				<title>Usage</title>
 				<para><programlisting filename=".cpp"><codeline><highlight class="normal">widget<sp/>w{<sp/>42<sp/>};</highlight></codeline><codeline><highlight class="normal">w.reset();</highlight></codeline></programlisting></para>
-				<para>Entities such as poxyentityamp and poxyentityhex2764 must survive the round trip. </para>
+				<para>Entities such as poxyentityamp and poxyentityhex2764z must survive the round trip. </para>
 			</sect1>
 		</detaileddescription>
 		<location file="poxy_main_page.md"/>

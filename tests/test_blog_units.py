@@ -129,6 +129,20 @@ def test_rewrite_asset_links_ignores_fenced_code():
     assert blog.rewrite_asset_links(body, [{'name': 'diagram.png', 'path': Path('diagram.png')}], 'blog/p') == body
 
 
+def test_rewrite_asset_links_ignores_code_spans():
+    assets = [{'name': 'diagram.png', 'path': Path('diagram.png')}]
+    out = blog.rewrite_asset_links('Write `![alt](diagram.png)` for ![alt](diagram.png)\n', assets, 'blog/p')
+    assert out.startswith('Write `![alt](diagram.png)` for @htmlonly<img ')
+
+
+def test_rewrite_asset_links_resolves_dot_segments():
+    assets = [{'name': 'diagram.png', 'path': Path('diagram.png')}]
+    for src in ('./diagram.png', 'sub/../diagram.png'):
+        assert 'src="blog/p/diagram.png"' in blog.rewrite_asset_links(f'![a]({src})\n', assets, 'blog/p')
+    # a file outside the directory of the post
+    assert blog.rewrite_asset_links('![a](../diagram.png)\n', assets, 'blog/p') == '![a](../diagram.png)\n'
+
+
 def test_rewrite_asset_links_escapes_alt_and_title():
     out = blog.rewrite_asset_links(
         '![a "quoted" & <alt>](diagram.png "a <title>")\n',

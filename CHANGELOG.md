@@ -1,5 +1,69 @@
 # Changelog
 
+## v0.28.0 - 2026-12-22
+
+- fixes `--git-tags` and `--bug-report` starting a different `poxy` when another one was first on the `PATH`
+- fixed `--git-tags` failing with abbreviated arguments and with `--output-dir=<path>`
+- fixed `--git-tags` not restoring a detached `HEAD`
+- fixed `--git-tags` succeeding when the default branch failed to build
+- fixed `--git-tags` failing without a network connection, a remote or `origin/HEAD`
+- fixed `--git-tags` merging remote changes into the local default branch
+- fixed `--git-tags` including untracked files and newer submodules in older versions
+- fixed `--git-tags` breaking the links to assets and changelogs in older versions
+- fixed `--git-tags` skipping older versions when the config had moved
+- fixed `--git-tags` running the `post` commands of the checked-out branch
+- fixed `--git-tags` hiding warnings and error messages
+- fixed `--git-tags` not building in parallel
+- fixed various bottlenecks in `--git-tags`
+- fixed `--git-tags` not allowing uncommitted changes on the head branch
+- fixed m.css being run with a different python interpreter
+- fixed the feed link in the page footer being replaced with plain text
+- fixed the feed being linked when every post was a draft
+- fixed draft posts being built when a source path contained the blog directory
+- fixed `blog` being ignored in `navbar`
+- fixed images in a blog post's code spans being replaced with HTML
+- fixed HTML files in `extra_files` being post-processed
+- fixed links relative to the website root being removed
+- fixed `[tags]` matching the start of longer words in square brackets
+- fixed `[parent_parent_*]` tags changing the target of the tags after them
+- fixed the flag emoji
+- fixed lists being left outside a `@see` or `@note` block when a blank line came before them
+- fixed `!123` in changelogs linking to a list of pull requests
+- fixed `#`, `!` and `@` in changelog code, links, colours and email addresses being linked
+- fixed decimal, short and long numeric entities in markdown
+- fixed entities in markdown code being decoded
+- fixed comments in `@code` blocks in markdown being read as headings
+- fixed table of contents directives in markdown code being modified
+- fixed markdown with non-ASCII characters crashing doxygen's input filter in some locales
+- fixed `name`, `description` and other metadata not being escaped in `<meta>` tags
+- fixed `html_header` being unescaped and re-indented
+- fixed page titles not being escaped in the navbar
+- fixed a crash when `name` contained a slash
+- fixed two `pages` with the same id overwriting each other
+- fixed `autolinks` with a top-level `|` matching inside words
+- fixed `autolinks` matching inside HTML entities
+- fixed builds never finishing when an `autolinks` pattern matched an empty string
+- fixed `sources.strip_includes` having no effect when only part of a path was stripped
+- fixed a crash when an inline code block was followed by nested formatting or an image
+- fixed implementation header paths being replaced inside longer paths
+- fixed variables losing part of their type when a keyword was last in it
+- fixed a crash when a user-defined section had an empty header
+- fixed operators and string literals being merged with the code after them
+- fixed duplicate and missing ids in inlined SVGs
+- fixed HTTP error pages being used as downloaded fonts and stylesheets
+- fixed cached tagfiles being reused a year later
+- fixed two config directories sharing a temporary directory
+- fixed temporary directories not being deleted when the config was invalid
+- fixed malformed TOML, invalid regular expressions and invalid `cpp` values being reported as internal bugs
+- fixed options with the wrong type being reported as blank
+- fixed the order of pages depending on the location of the temporary directory
+- fixed missing local file in `tagfiles` not being treated as an error
+- added support for `python -m poxy`
+- added support for doxygen 1.18.0
+- added official support for Python 3.14
+- added highlighting of the current section in the table of contents on wide screens
+- improved build times, mostly on large projects
+
 ## v0.27.2 - 2026-10-15
 
 - fixed the wrong version being reported after `pip install --target`

@@ -11,11 +11,16 @@ being written out and then fed to Doxygen, which interprets the HTML as a tagfil
 with confusing warnings.
 """
 
+import subprocess
+import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 
 from poxy.pipeline import doxyfile
 from poxy.pipeline.doxyfile import tagfile_text_is_valid
-from poxy.utils import Error
+from poxy.utils import Error, interprocess_lock
 
 VALID = """<?xml version='1.0' encoding='UTF-8' standalone='yes' ?>
 <tagfile doxygen_version="1.14.0">
@@ -46,6 +51,34 @@ def test_wrong_root_element_rejected():
     assert tagfile_text_is_valid('<?xml version="1.0"?><notatagfile/>') is False
 
 
+def test_a_cached_tagfile_is_written_in_one_step(tmp_path, monkeypatch):
+    file = tmp_path / 'x.xml'
+    replaced = []
+    replace = doxyfile.os.replace
+    monkeypatch.setattr(doxyfile.os, 'replace', lambda a, b: replaced.append(file.exists()) or replace(a, b))
+    doxyfile.write_cached_tagfile(file, VALID)
+    assert replaced == [False]
+    assert file.read_text(encoding='utf-8') == VALID
+    assert list(tmp_path.iterdir()) == [file]
+
+
+@pytest.mark.parametrize('exists', [True, False])
+def test_a_cached_tagfile_that_is_in_use(tmp_path, monkeypatch, exists):
+    def replace(source, dest):
+        raise PermissionError
+
+    monkeypatch.setattr(doxyfile.os, 'replace', replace)
+    file = tmp_path / 'x.xml'
+    if exists:
+        file.write_text('by another process')
+        doxyfile.write_cached_tagfile(file, VALID)
+        assert file.read_text() == 'by another process'
+    else:
+        with pytest.raises(PermissionError):
+            doxyfile.write_cached_tagfile(file, VALID)
+    assert list(tmp_path.iterdir()) == ([file] if exists else [])
+
+
 # ----------------------------------------------------------------------------------------------------------------------
 # github:// tagfile resolution (GitHub API stubbed)
 # ----------------------------------------------------------------------------------------------------------------------
@@ -61,6 +94,8 @@ class _Resp:
 
 
 class _Ctx:
+    verbose_logger = None
+
     def verbose(self, *a, **k):
         pass
 
@@ -153,3 +188,86 @@ def test_missing_pages_url_raises_helpful_error(monkeypatch):
     monkeypatch.setattr(doxyfile, 'github_api_get', fake_get)
     with pytest.raises(Error, match=r'could not resolve a Pages URL'):
         _resolve('github://o/r/a.xml', '', 'tok', fetch=False)
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# download cache
+# ----------------------------------------------------------------------------------------------------------------------
+
+
+def _stub_downloads(monkeypatch, *results):
+    calls = []
+
+    def download_text(uri, timeout):
+        result = results[len(calls)]
+        calls.append(uri)
+        time.sleep(0.2)
+        if isinstance(result, Exception):
+            raise result
+        return result
+
+    monkeypatch.setattr(doxyfile, 'download_text', download_text)
+    return calls
+
+
+def _cache(file, source='https://x/a.xml', dest='https://x/'):
+    return doxyfile._cache_tagfile(_Ctx(), source, file, dest, None)  # type: ignore[arg-type]
+
+
+def test_simultaneous_builds_download_a_tagfile_once(tmp_path, monkeypatch):
+    calls = _stub_downloads(monkeypatch, VALID)
+    file = tmp_path / 'x.xml'
+    with ThreadPoolExecutor(8) as pool:
+        assert list(pool.map(_cache, [file] * 8)) == ['https://x/'] * 8
+    assert len(calls) == 1
+    assert file.read_text(encoding='utf-8') == VALID
+
+
+@pytest.mark.parametrize('failure', [OSError('timed out'), HTML_404])
+def test_a_failed_download_is_retried_by_the_next_build(tmp_path, monkeypatch, failure):
+    calls = _stub_downloads(monkeypatch, failure, VALID)
+    file = tmp_path / 'x.xml'
+    with pytest.raises((OSError, Error)):
+        _cache(file)
+    assert not file.exists()
+    _cache(file)
+    assert len(calls) == 2
+    assert file.read_text(encoding='utf-8') == VALID
+
+
+def test_simultaneous_builds_download_a_github_tagfile_once(tmp_path, monkeypatch):
+    urls = []
+
+    def fake_get(url, token, accept=r'application/vnd.github+json', timeout=30):
+        urls.append(url)
+        if url.endswith('/pages'):
+            return _Resp(json_data={'html_url': 'https://o.github.io/r', 'source': {'branch': 'gh-pages'}})
+        time.sleep(0.2)
+        return _Resp(content=VALID.encode())
+
+    monkeypatch.setattr(doxyfile, 'github_api_get', fake_get)
+    file = tmp_path / 'x.xml'
+    with ThreadPoolExecutor(8) as pool:
+        dests = list(pool.map(lambda _: _cache(file, 'github://o/r/a.xml', ''), range(8)))
+    assert dests == ['https://o.github.io/r/'] * 8
+    assert len([url for url in urls if '/contents/' in url]) == 1
+
+
+def test_the_lock_of_another_process(tmp_path):
+    path = tmp_path / 'x.lock'
+    code = (
+        'import sys, time; from poxy.utils import interprocess_lock\n'
+        'with interprocess_lock(sys.argv[1], 0): print("locked", flush=True); time.sleep(60)'
+    )
+    with subprocess.Popen([sys.executable, '-c', code, str(path)], stdout=subprocess.PIPE, text=True) as process:
+        try:
+            assert process.stdout is not None
+            assert process.stdout.readline() == 'locked\n'
+            start = time.monotonic()
+            with interprocess_lock(path, timeout=0.3):
+                assert time.monotonic() - start >= 0.3
+        finally:
+            process.kill()
+    start = time.monotonic()
+    with interprocess_lock(path, timeout=30):
+        assert time.monotonic() - start < 10

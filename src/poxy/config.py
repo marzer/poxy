@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: MIT
 """
 Structured config components parsed from poxy.toml (warnings, code blocks, input path sets) plus the
-small config-parsing helpers. Extracted verbatim from project.py; consumed by project.Context.
+small config-parsing helpers used by project.Context.
 """
 
 import copy
@@ -13,6 +13,9 @@ import copy
 from .defaults import Defaults
 from .schemas import *
 from .utils import *
+
+CONFIG_CANDIDATES = (r'poxy.toml', r'docs/poxy.toml', r'doc/poxy.toml', r'doxygen/poxy.toml')
+"""Where a config is searched for in a directory."""
 
 
 def extract_kvps(
@@ -59,6 +62,13 @@ def extract_kvps(
     return out
 
 
+def read_strings(config: dict, option: str) -> list[str]:
+    """Returns the non-blank strings of an option that is a string or an array of strings, without leading and
+    trailing whitespace."""
+    values = (str(v).strip() for v in coerce_collection(config.get(option, [])))
+    return [v for v in values if v]
+
+
 def assert_no_unexpected_keys(raw, validated, prefix=''):
     for key in raw:
         if key not in validated:
@@ -79,13 +89,8 @@ class Warnings:
         if config is None or 'warnings' not in config:
             return
 
-        config = config['warnings']
-        if r'enabled' in config:
-            self.enabled = bool(config[r'enabled'])
-        if r'treat_as_errors' in config:
-            self.treat_as_errors = bool(config[r'treat_as_errors'])
-        if r'undocumented' in config:
-            self.undocumented = bool(config[r'undocumented'])
+        for option in (r'enabled', r'treat_as_errors', r'undocumented'):
+            setattr(self, option, config[r'warnings'].get(option, getattr(self, option)))
 
 
 class Blog:
@@ -202,35 +207,10 @@ class CodeBlocks:
         if r'code_blocks' in config:
             config = config['code_blocks']
 
-            if 'types' in config:
-                for t in typing.cast(typing.Iterable[str], coerce_collection(config['types'])):
-                    type_ = t.strip()
-                    if type_:
-                        self.types.add(type_)
-
-            if 'macros' in config:
-                for m in typing.cast(typing.Iterable[str], coerce_collection(config['macros'])):
-                    macro = m.strip()
-                    if macro:
-                        self.macros.add(macro)
-
-            if 'enums' in config:
-                for e in typing.cast(typing.Iterable[str], coerce_collection(config['enums'])):
-                    enum = e.strip()
-                    if enum:
-                        self.enums.add(enum)
-
-            if 'namespaces' in config:
-                for ns in typing.cast(typing.Iterable[str], coerce_collection(config['namespaces'])):
-                    namespace = ns.strip()
-                    if namespace:
-                        self.namespaces.add(namespace)
-
-            if 'functions' in config:
-                for f in typing.cast(typing.Iterable[str], coerce_collection(config['functions'])):
-                    function = f.strip()
-                    if function:
-                        self.functions.add(function)
+            for option in (r'types', r'macros', r'enums', r'namespaces', r'functions'):
+                for pattern in read_strings(config, option):
+                    compile_user_regex(rf'code_blocks.{option}', pattern, embedded=True)
+                    getattr(self, option).add(pattern)
 
         for k, v in macros.items():
             define = k
@@ -250,6 +230,7 @@ class Inputs:
 
     def __init__(self, config, key, input_dir, additional_inputs=None, additional_recursive_inputs=None):
         self.paths = []
+        section = key
 
         if key in config:
             config = config[key]
@@ -283,18 +264,14 @@ class Inputs:
                     ):
                         all_paths.add(subdir)
 
-        ignores = set()
-        if config is not None and r'ignore' in config:
-            for s in typing.cast(typing.Iterable[str], coerce_collection(config[r'ignore'])):
-                s = s.strip()
-                if s:
-                    ignores.add(s)
-        ignore_patterns = [re.compile(i) for i in ignores]
+        ignores = set(read_strings(config or {}, r'ignore'))
+        ignore_patterns = [compile_user_regex(rf'{section}.ignore', i) for i in ignores]
         for ignore in ignore_patterns:
             all_paths = [p for p in all_paths if not ignore.search(str(p))]
 
-        self.paths = list(all_paths)
-        self.paths.sort()
+        # doxygen orders pages by input order, and the temp dir of the additional inputs can sort anywhere
+        additional_paths = {Path(input_dir, str(p)).resolve() for p in coerce_collection(additional_inputs or ()) if p}
+        self.paths = sorted(all_paths, key=lambda p: (p in additional_paths, p))
 
 
 class FilteredInputs(Inputs):
@@ -315,11 +292,7 @@ class FilteredInputs(Inputs):
         config = config[key]
 
         if r'patterns' in config:
-            self.patterns = set()
-            for v in typing.cast(typing.Iterable[str], coerce_collection(config[r'patterns'])):
-                val = v.strip()
-                if val:
-                    self.patterns.add(val)
+            self.patterns = set(read_strings(config, r'patterns'))
 
 
 class Sources(FilteredInputs):
@@ -349,35 +322,14 @@ class Sources(FilteredInputs):
             additional_recursive_inputs=additional_recursive_inputs,
         )
 
-        self.strip_paths = []
-        self.strip_includes = []
-        self.extract_all = False
         if self.patterns is None:
             self.patterns = copy.deepcopy(Defaults.source_patterns)
 
         # not an early-out: additional_strip_paths must still apply when the config has no [sources] table
         config = config[key] if key in config else {}
 
-        strip_path_sources = (
-            coerce_collection(config[r'strip_paths']) if r'strip_paths' in config else None,
-            coerce_collection(additional_strip_paths) if additional_strip_paths is not None else None,
-        )
-        for sps in strip_path_sources:
-            if sps is None:
-                continue
-            for s in sps:
-                if s is None:
-                    continue
-                path = str(s).strip()
-                if path:
-                    self.strip_paths.append(path)
-
-        if r'strip_includes' in config:
-            for s in typing.cast(typing.Iterable[str], coerce_collection(config[r'strip_includes'])):
-                path = s.strip().replace('\\', '/')
-                if path:
-                    self.strip_includes.append(path)
-            self.strip_includes.sort(key=lambda v: len(v), reverse=True)
-
-        if r'extract_all' in config:
-            self.extract_all = bool(config['extract_all'])
+        self.strip_paths = read_strings(config, r'strip_paths')
+        self.strip_paths += [str(path) for path in additional_strip_paths or ()]
+        self.strip_includes = [path.replace('\\', '/') for path in read_strings(config, r'strip_includes')]
+        self.strip_includes.sort(key=lambda v: len(v), reverse=True)
+        self.extract_all = config.get(r'extract_all', False)

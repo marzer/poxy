@@ -34,17 +34,13 @@ def update_database_file():
 
     # serialize
     path = Path(paths.GENERATED, r'emoji.json')
-    print(rf'Writing {path}')
-    with open(path, 'w', encoding='utf-8', newline='\n') as f:
-        f.write(json.dumps(emoji, sort_keys=True, indent=4))
+    write_text(path, json.dumps(emoji, sort_keys=True, indent=4), logger=True)
 
 
 class Emoji:
     def __init__(self, key: str, codepoints: Union[int, Collection[int]], uri: str):
         self.key = str(key)
-        self.codepoints = [int(cp) for cp in coerce_collection(codepoints)]
-        self.codepoints.sort()
-        self.codepoints = tuple(self.codepoints)
+        self.codepoints = tuple(int(cp) for cp in coerce_collection(codepoints))
         self.uri = str(uri)
 
     def __str__(self) -> str:

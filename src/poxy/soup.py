@@ -13,7 +13,7 @@ from typing import Union
 import bs4
 
 # the bs4 package stubs don't re-export these, so import from their defining module
-from bs4.element import AttributeValueList, NavigableString, Tag
+from bs4.element import AttributeValueList, NavigableString, PageElement, Tag
 
 from .utils import *
 
@@ -46,13 +46,18 @@ def destroy_node(node: Node):
         node.decompose()
 
 
+def parse_html(source: str) -> bs4.BeautifulSoup:
+    # html5lib rescans the source to find each line number
+    return bs4.BeautifulSoup(source, 'html5lib', store_line_numbers=False)
+
+
 def replace_tag(tag: Node, new_tag_str) -> list:
     assert tag.parent is not None
     newTags = []
     if new_tag_str:
-        doc = bs4.BeautifulSoup(new_tag_str, 'html5lib')
-        if doc.body is not None and len(doc.body.contents) > 0:
-            newTags = [f for f in doc.body.contents]
+        body = parse_html(new_tag_str).body
+        if body is not None and len(body.contents) > 0:
+            newTags = [f for f in body.contents]
             newTags = [f.extract() for f in newTags]
             prev = tag
             for newTag in newTags:
@@ -85,18 +90,32 @@ def shallow_search(starting_tag: Node, names, filter=None):
     return results
 
 
-def string_descendants(starting_tag: Node, filter=None):
-    # a string has no tag-children to recurse into; terminal either way
-    if isinstance(starting_tag, NavigableString):
-        return [starting_tag] if (filter is None or filter(starting_tag)) else []
+def find_tags(root: Tag, names, classes=None) -> list[Tag]:
+    """
+    Equivalent to root.find_all(names, class_=classes), but much faster if there is more than one name or any class.
+    """
+    if not is_collection(names):
+        names = (names,)
+    tags = [tag for tag in root.descendants if isinstance(tag, Tag) and tag.name in names]
+    if classes is None:
+        return tags
+    if not is_collection(classes):
+        classes = (classes,)
+    return [tag for tag in tags if has_any_classes(tag, *classes)]
 
+
+def strings_outside(starting_node: Node, name: str) -> list[NavigableString]:
+    """
+    Returns the strings in a node, in document order, except for the ones inside a tag with the given name.
+    """
     results = []
-    for tag in starting_tag.children:
-        if isinstance(tag, NavigableString):
-            if filter is None or filter(tag):
-                results.append(tag)
-        elif isinstance(tag, Tag):
-            results = results + string_descendants(tag, filter)
+    pending: list[PageElement] = [starting_node]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, NavigableString):
+            results.append(node)
+        elif isinstance(node, Tag) and node.name != name:
+            pending += reversed(node.contents)
     return results
 
 
@@ -167,15 +186,8 @@ def has_any_classes(tag: Tag, *classes) -> bool:
 
 
 class HTMLDocument:
-    def __init__(self, source: Union[str, Path], logger):
-        self.__logger = logger
-
-        assert source is not None
-        if isinstance(source, Path):
-            with open(str(source), encoding='utf-8') as f:
-                self.__doc = bs4.BeautifulSoup(f, 'html5lib', from_encoding='utf-8')
-        else:
-            self.__doc = bs4.BeautifulSoup(source, 'html5lib')
+    def __init__(self, source: str):
+        self.__doc = parse_html(source)
 
         self.html = self.__doc.html
         self.head = self.__doc.head
@@ -191,7 +203,6 @@ class HTMLDocument:
             pass
 
         self.table_of_contents = None
-        self.sections = None
         if self.article_content is not None:
             for toc_tag in ('nav', 'div'):
                 for tag in self.article_content(toc_tag, class_='m-block m-default', recursive=False):
@@ -203,15 +214,17 @@ class HTMLDocument:
                         break
                 if self.table_of_contents is not None:
                     break
-            self.sections = self.article_content('section', recursive=False)
 
     def smooth(self):
-        self.__doc.smooth()
-
-    def write(self, path):
-        log(self.__logger, rf'Writing {path}')
-        with open(path, 'w', encoding='utf-8', newline='\n') as f:
-            f.write(str(self.__doc))
+        # bs4's smooth() is slow, and very few tags have strings to join
+        parents = {
+            id(node.parent): node.parent
+            for node in self.__doc.descendants
+            if isinstance(node, NavigableString) and isinstance(node.next_sibling, NavigableString)
+        }
+        for parent in parents.values():
+            assert parent is not None
+            parent.smooth()
 
     def __str__(self) -> str:
         return str(self.__doc)
@@ -237,26 +250,3 @@ class HTMLDocument:
                 parent.insert(index, tag)
 
         return tag
-
-    def find_all_from_sections(self, name=None, select=None, section=None, include_toc=False, **kwargs):
-        tags = []
-        if self.article_content is not None:
-            if section is not None:
-                sections = self.article_content('section', recursive=False, id='section')
-            else:
-                sections = self.sections
-            sections = list(sections) if sections is not None else []
-            if include_toc and self.table_of_contents is not None:
-                sections = [self.table_of_contents, *sections]
-            for sect in sections:
-                if not isinstance(sect, Tag):
-                    continue
-                matches = sect(name, **kwargs) if name is not None else [sect]
-                if select is not None:
-                    newMatches = []
-                    for match in matches:
-                        if isinstance(match, Tag):
-                            newMatches += match.select(select)
-                    matches = newMatches
-                tags += matches
-        return tags

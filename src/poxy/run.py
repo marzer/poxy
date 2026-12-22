@@ -12,6 +12,7 @@ import platform
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 
 from . import blog, doxygen
@@ -193,9 +194,7 @@ def run_doxygen(context: Context):
         # .*? (not .+?) so the empty <path></path> newer doxygen emits is stripped too, not just
         # older doxygen's machine-specific path; otherwise the two diverge after the empty one folds to <path/>
         text = re.sub(r'\n\s*?<path>.*?</path>\s*?\n', '\n', text)
-        context.verbose(rf'Writing {context.tagfile_path}')
-        with open(context.tagfile_path, 'w', encoding='utf-8', newline='\n') as f:
-            f.write(text)
+        write_text(context.tagfile_path, text, logger=context.verbose_logger)
 
 
 def run_mcss(context: Context):
@@ -246,9 +245,10 @@ def run_mcss(context: Context):
                         if libgs_set:
                             break
 
-            run_python_script(
-                Path(paths.MCSS, r'documentation/doxygen.py'),
-                *doxy_args,
+            # the interpreter running poxy is the one that has the dependencies of m.css
+            subprocess.run(
+                [sys.executable, str(Path(paths.MCSS, r'documentation/doxygen.py')), *doxy_args],
+                check=True,
                 stdout=stdout,
                 stderr=stderr,
                 cwd=context.input_dir,
@@ -336,15 +336,14 @@ def write_blog_alias_stubs(context: Context):
             path = Path(context.html_dir, rf'{alias}.html')
             if path.exists():
                 raise Error(rf'blog: alias "{alias}" in {post["source"]} would overwrite {path}')
-            with open(path, r'w', encoding=r'utf-8', newline='\n') as f:
-                f.write(blog.render_alias_stub(rf'{post["id"]}.html', post[r'title']))
+            write_text(path, blog.render_alias_stub(rf'{post["id"]}.html', post[r'title']))
 
 
 def write_site_artefacts(context: Context):
     """Emits feed.xml, sitemap.xml and 404.html.
 
-    Runs after postprocess_html, the first point where every page is final and execution is back on a
-    single process (the fixers run in a pool and can never accumulate a post list).
+    Runs before postprocess_html, because the Links fixer removes links to files that do not exist and the
+    footer of every page links to the feed.
     """
     if context.no_site_artefacts:
         return
@@ -357,12 +356,11 @@ def write_site_artefacts(context: Context):
     published = [p for p in context.blog_posts if not p[r'draft']]
 
     with ScopeTimer(r'Writing site artefacts', print_start=True, print_end=context.verbose_logger):
-        if published and context.blog.feed:
+        if context.has_feed:
             text = blog.render_rss(
                 context.site_url, context.name, context.description, context.author, published, context.blog.feed_limit
             )
-            with open(Path(context.html_dir, r'feed.xml'), r'w', encoding=r'utf-8', newline='\n') as f:
-                f.write(text)
+            write_text(Path(context.html_dir, r'feed.xml'), text)
 
         if context.sitemap:
             excluded = {rf'{a}.html' for p in context.blog_posts for a in p[r'aliases']}
@@ -370,13 +368,11 @@ def write_site_artefacts(context: Context):
             excluded.add(r'404.html')
             pages = [f.name for f in get_all_files(context.html_dir, any=r'*.html', recursive=False)]
             pages = [p for p in pages if p not in excluded]
-            with open(Path(context.html_dir, r'sitemap.xml'), r'w', encoding=r'utf-8', newline='\n') as f:
-                f.write(blog.render_sitemap(context.site_url, pages, published))
+            write_text(Path(context.html_dir, r'sitemap.xml'), blog.render_sitemap(context.site_url, pages, published))
 
         not_found = Path(context.html_dir, r'404.html')
         if not not_found.exists():
-            with open(not_found, r'w', encoding=r'utf-8', newline='\n') as f:
-                f.write(blog.render_not_found(context.name or r'the documentation', context.site_url))
+            write_text(not_found, blog.render_not_found(context.name or r'the documentation', context.site_url))
 
 
 def run(
@@ -481,6 +477,9 @@ def run(
             preprocess_mcss_config(context)
             with timer(r'Generating HTML files with m.css'):
                 run_mcss(context)
+            pages = [
+                f for f in get_all_files(context.html_dir, any=('*.html', '*.htm')) if f.name not in context.extra_files
+            ]
 
             # copy extra_files
             with ScopeTimer(r'Copying extra_files', print_start=True, print_end=context.verbose_logger):
@@ -526,12 +525,12 @@ def run(
             if context.generate_tagfile and context.tagfile_path:
                 copy_file(context.tagfile_path, context.html_dir, logger=context.verbose_logger)
 
-            # post-process html files
-            with timer(r'Post-processing HTML files'):
-                postprocess_html(context)
-
             write_blog_alias_stubs(context)
             write_site_artefacts(context)
+
+            # post-process html files
+            with timer(r'Post-processing HTML files'):
+                postprocess_html(context, pages)
 
         # run once over the finalized output; workers skip it (--git-tags runs it once over the whole
         # assembled site via a --post-build-only worker; --bug-report must not trigger side effects)

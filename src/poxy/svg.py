@@ -15,10 +15,29 @@ from lxml import etree
 from . import xml_utils
 from .utils import *
 
+RX_URL_REFERENCE = re.compile(r'''(url\s*\(\s*["']?\s*#)''', flags=re.I)
+
+
+def _prefix_ids(root, prefix: str):
+    """Adds a prefix to every id in the document, and to the references to them."""
+    ids = r'|'.join(re.escape(elem.get(r'id')) for elem in root.iter(r'*') if elem.get(r'id'))
+    # a selector is followed by '{', unlike a colour with the same characters
+    selector = re.compile(rf'#(?=(?:{ids})(?![\w-])[^{{}}]*\{{)') if ids else None
+    for elem in root.iter(r'*'):
+        for name, value in elem.attrib.items():
+            if name == r'id':
+                elem.set(name, rf'{prefix}-{value}')
+            elif name in (r'href', r'{http://www.w3.org/1999/xlink}href') and value.strip().startswith(r'#'):
+                elem.set(name, rf'#{prefix}-{value.strip()[1:]}')
+            else:
+                elem.set(name, RX_URL_REFERENCE.sub(rf'\g<1>{prefix}-', value))
+        if elem.text and etree.QName(elem).localname == r'style':
+            elem.text = RX_URL_REFERENCE.sub(rf'\g<1>{prefix}-', elem.text)
+            if selector:
+                elem.text = selector.sub(rf'#{prefix}-', elem.text)
+
 
 class SVG:
-    pass
-
     def __init__(
         self,  #
         file_path: Union[Path, str],
@@ -38,17 +57,15 @@ class SVG:
             id_namespace = str(id_namespace).strip()
         if root_id and id_namespace is None:
             id_namespace = root_id
-        if id_namespace:
-            svg = svg.replace(r'id="', rf'id="{id_namespace}-')
-            svg = re.sub(r'''url\s*\(\s*(["']?)\s*#''', rf'url(\1#{id_namespace}-', svg, flags=re.I)
-            svg = re.sub(r'''xlink:href\s*=\s*(["'])\s*#''', rf"xlink:href=\1#{id_namespace}-", svg, flags=re.I)
 
         # parse into XML
         self.__xml = xml_utils.read(svg, parser=xml_utils.create_parser(remove_blank_text=True))
+        if id_namespace:
+            _prefix_ids(self.__xml, id_namespace)
         attrs = self.__xml.attrib
 
         # set/normalize various attributes
-        if r'xmlns' not in attrs:
+        if None not in self.__xml.nsmap:
             attrs[r'xmlns'] = r'http://www.w3.org/2000/svg'
         # if r'xmlns:xlink' not in attrs:
         # 	attrs[r'xmlns:xlink'] = r'http://www.w3.org/1999/xlink')

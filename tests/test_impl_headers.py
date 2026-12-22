@@ -4,7 +4,7 @@
 # See https://github.com/marzer/poxy/blob/main/LICENSE.txt for the full license text.
 # SPDX-License-Identifier: MIT
 """
-Unit tests for the implementation-header feature (poxy.pipeline.xml):
+Unit tests for the implementation-header feature (poxy.pipeline.impl_headers):
   - relink_implementation_header_refs: the fix for #defines / file-scoped members and inter-document
     references losing their links once an impl header is merged into its public header and deleted.
   - resolve_implementation_headers: matching configured header/impl paths to doxygen's real compound ids
@@ -14,13 +14,15 @@ Unit tests for the implementation-header feature (poxy.pipeline.xml):
 import pytest
 from lxml import etree
 
-from poxy.pipeline.xml import (
+from poxy.pipeline.impl_headers import (
+    ImplementationHeader,
+    PublicHeader,
     fold_implementation_header_index_entries,
     fold_implementation_headers_in_tagfile,
-    normalize_tagfile,
     relink_implementation_header_refs,
     resolve_implementation_headers,
 )
+from poxy.pipeline.xml import normalize_tagfile
 from poxy.utils import Error
 from poxy.xml_utils import require
 
@@ -52,6 +54,17 @@ def test_rewrites_bare_file_refid():
 
 def test_rewrites_source_path():
     assert relink('<location file="detail/a.hpp"/>') == '<location file="foo.hpp"/>'
+
+
+@pytest.mark.parametrize('path', ['detail/a.hpp.in', 'detail/a.hppx', 'other/detail/a.hpp', 'xdetail/a.hpp'])
+def test_does_not_rewrite_a_different_path_containing_the_source_path(path):
+    text = f'<location file="{path}"/>'
+    assert relink(text) == text
+
+
+def test_rewrites_a_source_path_in_prose():
+    text = '<para>see &lt;detail/a.hpp&gt; or detail/a.hpp.</para>'
+    assert relink(text) == '<para>see &lt;foo.hpp&gt; or foo.hpp.</para>'
 
 
 def test_does_not_corrupt_a_different_compound_sharing_the_prefix():
@@ -101,9 +114,8 @@ def test_fold_tagfile_collapses_impl_compounds_and_remaps_pages():
         '<includes id="a_8hpp" name="a.hpp">detail/a.hpp</includes></compound>'
         '</tagfile>'
     )
-    # implementation_header_data shape: (hp, hfn, hid, [(ip, ifn, iid), ...])
-    data = [('foo.hpp', 'foo.hpp', 'foo_8hpp', [('detail/a.hpp', 'a.hpp', 'a_8hpp')])]
-    assert fold_implementation_headers_in_tagfile(tagfile, data) is True
+    headers = [PublicHeader('foo.hpp', 'foo_8hpp', [ImplementationHeader('detail/a.hpp', 'a_8hpp')])]
+    assert fold_implementation_headers_in_tagfile(tagfile, headers) is True
     files = [c for c in tagfile.findall('compound') if c.get('kind') == 'file']
     # only the public header file compound remains
     assert [require(c.find('filename')).text for c in files] == ['foo_8hpp.html']
@@ -134,22 +146,21 @@ def test_resolve_basename_id_layout():
     loc = {'foo.hpp': 'foo_8hpp', 'detail/a.hpp': 'a_8hpp', 'detail/b.hpp': 'b_8hpp'}
     data = resolve_implementation_headers([('foo.hpp', ['detail/*.hpp'])], loc)
     assert len(data) == 1
-    hp, hfn, hid, impls = data[0]
-    assert (hp, hid) == ('foo.hpp', 'foo_8hpp')
-    assert [(ip, iid) for ip, ifn, iid in impls] == [('detail/a.hpp', 'a_8hpp'), ('detail/b.hpp', 'b_8hpp')]
+    assert (data[0].path, data[0].id) == ('foo.hpp', 'foo_8hpp')
+    assert data[0].impls == [('detail/a.hpp', 'a_8hpp'), ('detail/b.hpp', 'b_8hpp')]
 
 
 def test_resolve_path_qualified_id_layout():
     # the hardening: doxygen ids the impl files by full path; the old mangle(basename) guess would miss these
     loc = {'foo.hpp': 'foo_8hpp', 'detail/a.hpp': 'detail_2a_8hpp', 'detail/b.hpp': 'detail_2b_8hpp'}
     data = resolve_implementation_headers([('foo.hpp', ['detail/*.hpp'])], loc)
-    assert [iid for ip, ifn, iid in data[0][3]] == ['detail_2a_8hpp', 'detail_2b_8hpp']
+    assert [impl.id for impl in data[0].impls] == ['detail_2a_8hpp', 'detail_2b_8hpp']
 
 
 def test_resolve_non_wildcard_exact_location():
     loc = {'foo.hpp': 'foo_8hpp', 'detail/a.hpp': 'detail_2a_8hpp'}
     data = resolve_implementation_headers([('foo.hpp', ['detail/a.hpp'])], loc)
-    assert data[0][3] == [('detail/a.hpp', 'a.hpp', 'detail_2a_8hpp')]
+    assert data[0].impls == [('detail/a.hpp', 'detail_2a_8hpp')]
 
 
 def test_resolve_skips_unmatched_header():
@@ -163,7 +174,7 @@ def test_resolve_header_with_no_matching_impls_excluded():
 def test_resolve_excludes_header_from_its_own_impls():
     loc = {'foo.hpp': 'foo_8hpp', 'detail/a.hpp': 'a_8hpp'}
     data = resolve_implementation_headers([('foo.hpp', ['*.hpp'])], loc)
-    assert [ip for ip, ifn, iid in data[0][3]] == ['detail/a.hpp']
+    assert [impl.path for impl in data[0].impls] == ['detail/a.hpp']
 
 
 def test_resolve_conflicting_assignment_raises():

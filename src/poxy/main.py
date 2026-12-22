@@ -9,7 +9,6 @@ The various entry-point methods used when poxy is invoked from the command line.
 
 import argparse
 import datetime
-import shutil
 import subprocess
 import sys
 import zipfile
@@ -18,12 +17,13 @@ from pathlib import Path
 import colorama
 from colorama import Fore, Style
 
-from . import config, css, doxygen, emoji, graph, mcss, paths
+from . import config, css, doxygen, emoji, git_tags, graph, mcss, paths
 from .mdfilter import slugify
 from .run import run
 from .schemas import SchemaError
 from .utils import *
 from .version import *
+from .workers import worker_command
 
 
 def _invoker(func, **kwargs):
@@ -63,305 +63,8 @@ def make_boolean_optional_arg(args: argparse.ArgumentParser, name: str, default,
     action.help = help
 
 
-def git(git_args: str, cwd=None) -> tuple[int, str, str]:
-    assert git_args is not None
-    proc = subprocess.run(
-        ['git'] + str(git_args).strip().split(),
-        capture_output=True,
-        cwd=str(Path.cwd() if cwd is None else cwd),
-        encoding='utf-8',
-    )
-    return (proc.returncode, proc.stdout.strip() if proc.stdout else "", proc.stderr.strip() if proc.stderr else "")
-
-
-def git_failed(git_output: tuple[int, str, str], desc=''):
-    assert git_output is not None
-    message = rf"git command failed"
-    if desc:
-        message += rf': {desc}'
-    if git_output[0] != 0:  # return code
-        message += f'\n  {Style.BRIGHT}exit code:{Style.RESET_ALL}\n    {git_output[0]}'
-    if git_output[1]:  # stdout
-        message += f'\n  {Style.BRIGHT}stdout:{Style.RESET_ALL}\n'
-        message += "\n".join([rf'    {i.strip()}' for i in git_output[1].split('\n') if i.strip()])
-    if git_output[2]:  # stderr
-        message += f'\n  {Style.BRIGHT}stderr:{Style.RESET_ALL}\n'
-        message += "\n".join([rf'    {i.strip()}' for i in git_output[2].split('\n') if i.strip()])
-    raise Error(message)
-
-
-def git_failed_if_nonzero(git_output: tuple[int, str, str], desc=''):
-    if git_output[0] != 0:
-        git_failed(git_output, desc)
-    return git_output
-
-
-def run_git_tags_post_build(args: argparse.Namespace, worker_args: list):
-    # post-build runs once over the whole assembled site (not per version), reusing the normal worker path
-    result = subprocess.run(
-        args=[
-            r'poxy',
-            r'--worker',
-            r'--post-build-only',
-            r'--output-dir',
-            str(args.output_dir.resolve()),
-            *worker_args,
-        ],
-        cwd=str(Path.cwd()),
-        capture_output=not args.verbose,
-        encoding='utf-8',
-    )
-    if result.returncode != 0:
-        raise Error(
-            rf'post-build commands failed{"" if args.verbose else " (re-run with --verbose to see worker output)"}'
-        )
-
-
-def multi_version_git_tags(args: argparse.Namespace):
-    print('Running in git-tags mode')
-
-    input_dir = args.config.resolve()
-    if input_dir.is_file():
-        input_dir = input_dir.parent
-
-    if git('diff-files --quiet', cwd=input_dir)[0] or git('diff --no-ext-diff --cached --quiet', cwd=input_dir)[0]:
-        raise Error(rf'repository has uncommitted changes')
-
-    print('Fetching...')
-    git_failed_if_nonzero(git('fetch --tags', cwd=input_dir))
-
-    current_branch = git_failed_if_nonzero(git('rev-parse --abbrev-ref HEAD', cwd=input_dir))[1]
-    print(rf'Current branch: {current_branch}')
-    original_branch = current_branch
-
-    default_branch = git_failed_if_nonzero(git('rev-parse --abbrev-ref origin/HEAD', cwd=input_dir))[1]
-    if default_branch.startswith(r'origin/'):
-        default_branch = default_branch[len(r'origin/') :]
-    print(rf'Default branch: {default_branch}')
-
-    tags = git_failed_if_nonzero(git('tag', cwd=input_dir))[1].splitlines()
-    tags = [(t, t.strip().upper().lstrip('V').lstrip()) for t in tags]
-    tags = [(t, v) for t, v in tags if v]
-    tags = [(t, re.sub(r'\s+', '', v)) for t, v in tags]
-    tags = [(t, re.fullmatch(r'[0-9]+([.][0-9]+([.][0-9]+([.][0-9]+)?)?)?', v)) for t, v in tags]
-    tags = [(t, v) for t, v in tags if v]
-    tags = [(t, v[0].split('.')) for t, v in tags]
-    tags = [
-        (t, (int(v[0]), int(v[1]) if len(v) > 1 else 0, int(v[2]) if len(v) > 2 else 0, int(v[3]) if len(v) > 3 else 0))
-        for t, v in tags
-    ]
-    tags = sorted(tags, key=lambda t: t[1], reverse=True)
-    tags.insert(0, (default_branch, (999999, 999999, 999999, 999999)))
-
-    if args.squash_patches:
-        # squash patch/rev differences
-        seen_versions = set()
-        for i in range(len(tags)):
-            normalized_version = (tags[i][1][0], tags[i][1][1])
-            if normalized_version in seen_versions:
-                tags[i] = None  # type: ignore[assignment]  # sentinel, filtered out immediately below
-                continue
-            seen_versions.add(normalized_version)
-        tags = [t for t in tags if t]
-
-    if args.min_version is not None:
-        args.min_version = re.sub(r'[ \t]+', '', str(args.min_version).strip())
-        m = re.fullmatch(r'^[vV]?([0-9]+)(?:[.]([0-9]+)(?:[.]([0-9]+)(?:[.]([0-9]+))?)?)?$', args.min_version)
-        if m:
-            min_ver = (
-                (int(m[1] if m[1] else 0)),
-                (int(m[2] if m[2] else 0)),
-                (int(m[3] if m[3] else 0)),
-                (int(m[4] if m[4] else 0)),
-            )
-            tags = [t for t in tags if t[1] >= min_ver]
-        else:
-            try:
-                max_vers = int(args.min_version)
-                assert max_vers < 0
-                tags = tags[:-max_vers]
-            except Exception:
-                raise Error(rf'min-version: expected semver tag or negative integer') from None
-
-    tags = [t for t, _ in tags]
-    print("Versions:")
-    print("\n".join([rf'    {t}' for t in tags]))
-
-    worker_args = [
-        arg
-        for arg in sys.argv[1:]
-        if arg
-        not in (
-            r'--bug-report',
-            r'--git-tags',
-            r'--worker',
-            r'--versions-in-navbar',
-            r'--verbose',
-            r'-v',
-            r'--higest-patch-only',
-        )
-    ]
-    for key in (r'--output-dir', r'--temp-dir', r'--copy-config-to'):
-        pos = -1
-        try:
-            pos = worker_args.index(key)
-        except Exception:
-            pass
-        if pos != -1:
-            worker_args.pop(pos)
-            worker_args.pop(pos)
-
-    tags_temp_dir = paths.TEMP / 'tags' / temp_dir_name_for(str(Path.cwd()))
-    delete_directory(tags_temp_dir)
-    tags_temp_dir.mkdir(exist_ok=True, parents=True)
-
-    def cleanup():
-        nonlocal current_branch
-        nonlocal original_branch
-        nonlocal tags_temp_dir
-        nonlocal args
-        if not args.nocleanup:
-            delete_directory(tags_temp_dir)
-        if current_branch != original_branch:
-            print(rf'Switching back to {Style.BRIGHT}{original_branch}{Style.RESET_ALL}')
-            git_failed_if_nonzero(git(rf'checkout {original_branch}', cwd=input_dir))
-            current_branch = original_branch
-
-    emitted_tags = set()
-    with Defer(cleanup):
-        for tag in tags:
-            if current_branch != tag:
-                print(rf'Checking out {Style.BRIGHT}{tag}{Style.RESET_ALL}')
-                git_failed_if_nonzero(git(rf'checkout {tag}', cwd=input_dir))
-                current_branch = tag
-
-            if current_branch == default_branch:
-                git_failed_if_nonzero(git(rf'pull', cwd=input_dir))
-
-            output_dir = args.output_dir.resolve()
-            if tag != default_branch:
-                output_dir = tags_temp_dir / tag
-                output_dir.mkdir(exist_ok=True, parents=True)
-
-            try:
-                print(rf'Generating documentation for {Style.BRIGHT}{tag}{Style.RESET_ALL}')
-                result = subprocess.run(
-                    args=[
-                        r'poxy',
-                        r'--worker',
-                        r'--versions-in-navbar',
-                        r'--output-dir',
-                        str(output_dir),
-                        # only the default branch emits them, so they live once at the site root
-                        *([] if tag == default_branch else [r'--no-site-artefacts']),
-                        *worker_args,
-                    ],
-                    cwd=str(Path.cwd()),
-                    capture_output=not args.verbose,
-                    encoding='utf-8',
-                )
-                if result.returncode != 0:
-                    raise Error(
-                        rf'Poxy exited with code {result.returncode}{"" if args.verbose else " (re-run with --verbose to see worker output)"}'
-                    )
-            except Exception as exc:
-                msg = rf'documentation generation failed for {Style.BRIGHT}{tag}{Style.RESET_ALL}: {exc}'
-                if args.werror:
-                    raise WarningTreatedAsError(msg) from exc
-                else:
-                    print(rf'{Style.BRIGHT}{Fore.YELLOW}warning:{Style.RESET_ALL} {msg}', file=sys.stderr)
-                    continue
-
-            if tag != default_branch:
-                source_dir = output_dir
-                output_dir = args.output_dir.resolve()
-                for src in ('html' if args.html else None, 'xml' if args.xml else None):
-                    if src is None:
-                        continue
-                    src = source_dir / src
-                    if not src.is_dir():
-                        continue
-                    dest = output_dir / src.name / tag
-                    dest.mkdir(exist_ok=True, parents=True)
-                    delete_directory(src / 'poxy')
-                    delete_file(src / 'poxy_changelog.html')
-                    shutil.copytree(str(src), str(dest), dirs_exist_ok=True)
-                    if not args.nocleanup:
-                        delete_directory(src)
-
-            emitted_tags.add(tag)
-
-    if not args.html:
-        if emitted_tags:
-            run_git_tags_post_build(args, worker_args)
-        return
-
-    print("Linking versions in HTML output")
-    tags = [t for t in tags if t in emitted_tags]
-    html_root = args.output_dir.resolve() / 'html'
-    for tag in tags:
-        html_dir = html_root
-        if tag != default_branch:
-            html_dir /= tag
-        assert_existing_directory(html_dir)
-        for fp in get_all_files(html_dir, any=('*.css', '*.html', '*.js'), recursive=False):
-            text = read_all_text_from_file(fp)
-            if tag != default_branch:
-                text = text.replace('href="poxy/', 'href="../poxy/')
-                text = text.replace('href="poxy_changelog.html', 'href="../poxy_changelog.html')
-                text = text.replace('src="poxy/', 'src="../poxy/')
-            versions = rf'<li class="poxy-navbar-version-selector"><a href="{fp.name}">Version: {"HEAD" if tag == default_branch else tag}</a><ol>'
-            for dest_tag in tags:
-                target = html_root
-                if dest_tag != default_branch:
-                    target /= dest_tag
-                assert target.is_dir()
-                target /= fp.name
-                if not target.is_file():
-                    target = target.parent / 'index.html'
-                assert target.is_file()
-                if tag == default_branch and dest_tag != default_branch:
-                    target = rf'{dest_tag}/{target.name}'
-                elif tag != default_branch and dest_tag == default_branch:
-                    target = rf'../{target.name}'
-                elif tag != dest_tag:
-                    target = rf'../{dest_tag}/{target.name}'
-                else:
-                    target = target.name
-                versions += (
-                    rf'<li><a href="{str(target)}">{"HEAD" if dest_tag == default_branch else dest_tag}</a></li>'
-                )
-            versions += rf'</ol></li>'
-            text = re.sub(
-                r'<li>\s*<span\s+class="poxy-navbar-version-selector"\s*>\s*FIXME\s*</span>\s*</li>',
-                versions,
-                text,
-                flags=re.I,
-            )
-            with open(fp, r'w', newline='\n', encoding=r'utf-8') as f:
-                f.write(text)
-
-    if emitted_tags:
-        run_git_tags_post_build(args, worker_args)
-
-
 def bug_report(args: argparse.Namespace):
-    bug_report_args = [
-        arg
-        for arg in sys.argv[1:]
-        if arg not in (r'--bug-report', r'--worker', r'-v', r'--verbose', r'--keep-original-xml')
-    ]
-    for key in (r'--output-dir', r'--temp-dir', r'--copy-config-to'):
-        pos = -1
-        try:
-            pos = bug_report_args.index(key)
-        except Exception:
-            pass
-        if pos != -1:
-            bug_report_args.pop(pos)
-            bug_report_args.pop(pos)
-
-    if '--git-tags' in bug_report_args:
+    if args.git_tags:
         raise Error(r'--git-tags is currently incompatible with --bug-report. This will be fixed in a later version!')
 
     bug_report_zip = (Path.cwd() / r'poxy_bug_report.zip').resolve()
@@ -373,9 +76,8 @@ def bug_report(args: argparse.Namespace):
 
     print(r'Invoking poxy')
     result = subprocess.run(
-        args=[
-            r'poxy',
-            r'--worker',
+        args=worker_command(
+            args,
             r'--verbose',
             r'--nocleanup',
             r'--keep-original-xml',
@@ -385,8 +87,7 @@ def bug_report(args: argparse.Namespace):
             str(paths.BUG_REPORT_DIR / r'temp'),
             r'--copy-config-to',
             str(paths.BUG_REPORT_DIR),
-            *bug_report_args,
-        ],
+        ),
         cwd=str(Path.cwd()),
         capture_output=True,
         encoding='utf-8',
@@ -394,23 +95,24 @@ def bug_report(args: argparse.Namespace):
 
     if result.stdout:
         print(r'Writing stdout')
-        with open(paths.BUG_REPORT_DIR / r'stdout.txt', r'w', newline='\n', encoding=r'utf-8') as f:
-            f.write(result.stdout)
+        write_text(paths.BUG_REPORT_DIR / r'stdout.txt', result.stdout)
 
     if result.stderr:
         print(r'Writing stderr')
-        with open(paths.BUG_REPORT_DIR / r'stderr.txt', r'w', newline='\n', encoding=r'utf-8') as f:
-            f.write(result.stderr)
+        write_text(paths.BUG_REPORT_DIR / r'stderr.txt', result.stderr)
 
     print(r'Writing metadata')
-    with open(paths.BUG_REPORT_DIR / r'metadata.txt', r'w', newline='\n', encoding=r'utf-8') as f:
-        f.write(f'version: {VERSION_STRING}\n')
-        f.write(f'args: {bug_report_args}\n')
-        f.write(f'returncode: {result.returncode}\n')
-        try:
-            f.write(f'doxygen: {doxygen.raw_version_string()}\n')
-        except Exception:
-            f.write(f'doxygen: --version failed\n')
+    try:
+        doxygen_version = doxygen.raw_version_string()
+    except Exception:
+        doxygen_version = r'--version failed'
+    metadata = {
+        r'version': VERSION_STRING,
+        r'args': sys.argv[1:],
+        r'returncode': result.returncode,
+        r'doxygen': doxygen_version,
+    }
+    write_text(paths.BUG_REPORT_DIR / r'metadata.txt', ''.join(f'{k}: {v}\n' for k, v in metadata.items()))
 
     # zip file
     print(r'Zipping files')
@@ -607,9 +309,9 @@ def main(invoker=True):
             raise Exception(
                 f'{paths.TESTS} did not exist or was not a directory (--update-tests is only for editable installations)'
             )
-        run_python_script(
-            Path(paths.TESTS, r'regenerate_tests.py'),  #
-            *([r'-v'] if args.verbose else []),
+        subprocess.run(
+            [sys.executable, str(Path(paths.TESTS, r'regenerate_tests.py')), *([r'-v'] if args.verbose else [])],
+            check=True,
         )
 
     if (
@@ -623,6 +325,10 @@ def main(invoker=True):
 
     if not args.worker:
         print(rf'{Fore.CYAN}{Style.BRIGHT}poxy{Style.RESET_ALL} v{VERSION_STRING}')
+
+    if args.xmlonly:
+        args.html = False
+        args.xml = True
 
     # --------------------------------------------------------------
     # bug report invocation
@@ -638,16 +344,12 @@ def main(invoker=True):
 
     if args.git_tags:
         with ScopeTimer(r'All tasks', print_start=False, print_end=True):
-            multi_version_git_tags(args)
+            git_tags.build_all_versions(args)
         return
 
     # --------------------------------------------------------------
     # regular invocation
     # --------------------------------------------------------------
-
-    if args.xmlonly:
-        args.html = False
-        args.xml = True
 
     with ScopeTimer(r'All tasks', print_start=False, print_end=not args.worker):
         run(
@@ -679,8 +381,6 @@ def main(invoker=True):
 
 
 _TOML_ESCAPES = {'\\': r'\\', '"': r'\"', '\b': r'\b', '\t': r'\t', '\n': r'\n', '\f': r'\f', '\r': r'\r'}
-
-_CONFIG_CANDIDATES = (r'poxy.toml', r'docs/poxy.toml', r'doc/poxy.toml', r'doxygen/poxy.toml')
 
 
 def toml_string(value: str) -> str:
@@ -738,7 +438,7 @@ def resolve_config_path(value):
     if value is None:
         cwd = Path.cwd()
         for directory in (cwd, *cwd.parents):
-            for candidate in _CONFIG_CANDIDATES:
+            for candidate in config.CONFIG_CANDIDATES:
                 path = Path(directory, candidate)
                 if path.is_file():
                     return path
@@ -748,7 +448,7 @@ def resolve_config_path(value):
         return path
     if not path.is_dir():
         raise Error(rf"'{path}' did not exist")
-    for candidate in _CONFIG_CANDIDATES:
+    for candidate in config.CONFIG_CANDIDATES:
         found = Path(path, candidate)
         if found.is_file():
             return found
@@ -865,8 +565,7 @@ def main_blog_post(invoker=True):
     )
     try:
         file.parent.mkdir(exist_ok=True, parents=True)
-        with open(file, r'w', encoding=r'utf-8', newline='\n') as f:
-            f.write(text)
+        write_text(file, text)
     except OSError as exc:
         raise Error(rf'could not write {file}: {str(exc)}') from exc
     print(rf'Blog post file initialized: {file}')

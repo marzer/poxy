@@ -13,6 +13,8 @@ that a snapshot blessed by one is exactly what the other compares against.
 
 import re
 import shutil
+import subprocess
+import sys
 from pathlib import Path
 from subprocess import CompletedProcess
 
@@ -40,7 +42,37 @@ def run_poxy(dir=None, *args, check=True) -> CompletedProcess:
         dir = Path.cwd()
     dir = str(coerce_path(dir).resolve())
     assert_existing_file(POXY_MAIN)
-    return run_python_script(POXY_MAIN, *[str(arg) for arg in args if arg is not None], check=check, cwd=dir)
+    # not misk's run_python_script: that runs the first python3 on the PATH
+    return subprocess.run(
+        [sys.executable, str(POXY_MAIN), *[str(arg) for arg in args if arg is not None]], check=check, cwd=dir
+    )
+
+
+def make_context(dir, config="name = 'p'\n", **kwargs):
+    """a Context for a poxy.toml written to dir. doxygen must be available, but it is not run."""
+    from poxy.project import Context
+
+    dir = coerce_path(dir)
+    Path(dir, 'poxy.toml').write_text(config, encoding='utf-8')
+    return Context(
+        **{
+            'config_path': dir / 'poxy.toml',
+            'output_dir': dir,
+            'output_html': True,
+            'output_xml': False,
+            'threads': 1,
+            'cleanup': False,
+            'verbose': False,
+            'logger': None,
+            'html_include': None,
+            'html_exclude': None,
+            'treat_warnings_as_errors': False,
+            'theme': None,
+            'copy_assets': False,
+            'temp_dir': dir / 'temp',
+            **kwargs,
+        }
+    )
 
 
 def cfg(config: dict, path, default=None):

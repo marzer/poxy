@@ -47,6 +47,10 @@
 	--poxy-target-flash-color: rgba(255, 196, 0, 0.45);
 	--poxy-target-bar-color: var(--theme-surface8);
 
+	/* current section in the floating TOC */
+	--poxy-toc-current-color: hsl(var(--theme-hue), 90%, 25%);
+	--poxy-toc-current-background-color: hsl(var(--theme-hue), 70%, 80%);
+
 	/* footer separator */
 	--poxy-footer-border-color: hsl(var(--theme-hue), 22%, 74%);
 

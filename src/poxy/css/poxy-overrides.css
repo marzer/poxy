@@ -244,6 +244,17 @@ h6:last-child {
 		overflow-y: auto;
 		max-height: calc(100% - 7rem);
 	}
+	/* the shadows widen the background without moving the text */
+	#poxy-toc a[aria-current] {
+		color: var(--poxy-toc-current-color);
+		background-color: var(--poxy-toc-current-background-color);
+		border-radius: 0.2rem;
+		box-shadow:
+			-0.3rem 0 0 var(--poxy-toc-current-background-color),
+			0.3rem 0 0 var(--poxy-toc-current-background-color);
+		-webkit-box-decoration-break: clone;
+		box-decoration-break: clone;
+	}
 	header nav > .m-container,
 	footer nav > .m-container {
 		width: 100%;

@@ -9,18 +9,24 @@ access, so they run in the full python matrix as the project's primary safety ne
 """
 
 import datetime
+import http.server
 import os
 import re
 import shutil
 import subprocess
 import sys
+import threading
+import typing
 from pathlib import Path
 
 import bs4
 import pytest
+import requests
 from bs4.element import Tag
+from lxml import etree
+from utils import doxygen_available
 
-from poxy import blog, config, doxygen, project, schemas, soup, utils
+from poxy import blog, config, css, doxygen, graph, graph_xml, project, repos, schemas, soup, svg, utils
 from poxy.main import (
     blog_post_front_matter,
     blog_post_stem,
@@ -31,6 +37,8 @@ from poxy.main import (
     split_tag_list,
     toml_string,
 )
+from poxy.pipeline.xml import compile_regexes
+from poxy.project import Context
 from poxy.version import VERSION, VERSION_STRING
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -180,9 +188,95 @@ def test_temp_dir_name_sanitizes_punctuation():
     assert ' ' not in out and ':' not in out and '/' not in out
 
 
-def test_temp_dir_name_hashes_overly_long_input():
-    out = utils.temp_dir_name_for('x' * 500)
-    assert len(out) < 256
+@pytest.mark.parametrize('char,count', [('x', 256), ('x', 500), ('é', 200), ('\U0001f389', 100)])
+def test_temp_dir_name_fits_in_a_path_component(char, count):
+    assert len(utils.temp_dir_name_for(char * count).encode('utf-8')) <= 255
+
+
+def test_temp_dir_name_differs_for_paths_that_sanitize_alike():
+    names = {utils.temp_dir_name_for(p) for p in ('/home/a/b_c', '/home/a_b/c', '/home/a/b/c')}
+    assert len(names) == 3
+
+
+def test_temp_dir_name_is_stable():
+    assert utils.temp_dir_name_for('/home/a/b') == utils.temp_dir_name_for(Path('/home/a/b'))
+
+
+class _NotFoundHandler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_error(404)
+
+    def log_message(self, format, *args):
+        pass
+
+
+@pytest.mark.parametrize('download', [utils.download_text, utils.download_binary])
+def test_download_raises_on_an_http_error(download):
+    with http.server.HTTPServer(('127.0.0.1', 0), _NotFoundHandler) as server:
+        threading.Thread(target=server.handle_request, daemon=True).start()
+        with pytest.raises(requests.HTTPError):
+            download(f'http://127.0.0.1:{server.server_port}/x')
+
+
+@pytest.mark.parametrize('text', ['"abc"', "'abc'", 'abc'])
+def test_css_strip_quotes(text):
+    assert css.strip_quotes(text) == 'abc'
+
+
+def test_release_badge_uri_is_a_string():
+    assert isinstance(repos.GitHub('a/b').release_badge_uri, str)
+
+
+def test_repos_exports_every_repository_type():
+    assert {t.__name__ for t in repos.TYPES} <= set(repos.__all__)
+
+
+def test_autolink_alternatives_all_respect_word_boundaries():
+    context = Context.__new__(Context)
+    context.autolinks = (('foo|bar', 'uri'),)
+    context.code_blocks = config.CodeBlocks({}, {})
+    compile_regexes(context)
+    pattern = typing.cast(re.Pattern, context.autolinks[0][0])
+    assert pattern.search('a foo b') and pattern.search('a bar b')
+    assert not pattern.search('food') and not pattern.search('crowbar')
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# svg
+# ----------------------------------------------------------------------------------------------------------------------
+
+
+def _svg(tmp_path, content: str, **kwargs) -> str:
+    path = tmp_path / 'x.svg'
+    path.write_text(content)
+    return str(svg.SVG(path, **kwargs))
+
+
+def test_svg_prefixes_ids_and_the_references_to_them(tmp_path):
+    out = _svg(
+        tmp_path,
+        '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">'
+        '<style>.x { fill: url(#a) }</style>'
+        '''<g id='a' data-grid="z"/><use href="#a"/><use xlink:href="#a"/><path fill="url(#a)"/><a href="b.html#c"/>'''
+        '</svg>',
+        root_id='r',
+    )
+    root = etree.fromstring(out)
+    assert root.get('id') == 'r'
+    assert '<g id="r-a" data-grid="z"/>' in out
+    assert '<use href="#r-a"/><use xlink:href="#r-a"/><path fill="url(#r-a)"/><a href="b.html#c"/>' in out
+    assert 'fill: url(#r-a)' in out
+
+
+def test_svg_prefixes_id_selectors_but_not_colours(tmp_path):
+    out = _svg(tmp_path, '<svg><style>#abc, #x { fill: #abc }</style><g id="abc"/></svg>', id_namespace='r')
+    assert '<style>#r-abc, #x { fill: #abc }</style><g id="r-abc"/>' in out
+
+
+@pytest.mark.parametrize('xmlns', ['', ' xmlns="http://www.w3.org/2000/svg"'])
+def test_svg_declares_its_namespace_once(tmp_path, xmlns):
+    out = _svg(tmp_path, f'<svg{xmlns}><g/></svg>')
+    assert out.count('xmlns="http://www.w3.org/2000/svg"') == 1
 
 
 def test_regex_replacer_collects_groups_and_reports_match():
@@ -293,8 +387,14 @@ def test_fixed_array_of_rejects_wrong_length():
 
 def test_stripped_trims_and_can_reject_empty():
     assert schemas.Schema(schemas.Stripped(str)).validate('  hi  ') == 'hi'
-    with pytest.raises(schemas.SchemaError):
-        schemas.Schema(schemas.Stripped(str, allow_empty=False)).validate('   ')
+    with pytest.raises(schemas.SchemaError, match='^x cannot be blank$'):
+        schemas.Schema(schemas.Stripped(str, allow_empty=False, name='x')).validate('   ')
+
+
+@pytest.mark.parametrize('allow_empty', [True, False])
+def test_stripped_reports_a_wrong_type_as_such(allow_empty):
+    with pytest.raises(schemas.SchemaError, match='^x: expected string$'):
+        schemas.Schema(schemas.Stripped(str, allow_empty=allow_empty, name='x')).validate(5)
 
 
 def test_schema_context_stack():
@@ -437,6 +537,39 @@ def test_check_supported_silent_within_range(monkeypatch):
     assert sink.warnings == []
 
 
+@pytest.mark.skipif(not doxygen_available(), reason='doxygen not found on PATH')
+def test_doxyfile_get_value_returns_the_last_assignment(tmp_path):
+    df = doxygen.Doxyfile(cwd=tmp_path)
+    for value in ('one', 'two'):
+        df.append(f'PROJECT_NAME = {value}')
+    assert df.get_value('PROJECT_NAME') == 'two'
+
+
+def test_graph_xml_output(tmp_path):
+    g = graph.Graph()
+    node = g.get_or_create_node(id='structa', type=graph.Struct)
+    node.qualified_name = 'a< int >'
+    node.local_name = 'a< int >'
+    member = g.get_or_create_node(id='structa_1m', type=graph.Variable, parent=node)
+    member.qualified_name = 'a< int >::m'
+    member.local_name = 'm'
+    member.mutable = True
+    graph_xml.write_graph_to_xml(g, tmp_path)
+
+    root = etree.parse(str(tmp_path / 'structa.xml')).getroot()
+    assert root.findtext('compounddef/compoundname') == 'a< int >'
+    memberdef = root.find('.//memberdef')
+    assert memberdef is not None and memberdef.get('mutable') == 'yes'
+
+
+@pytest.mark.parametrize(
+    'version,expected', [((1, 16, 1), False), ((1, 17, 0), True), ((1, 17, 1), True), ((1, 18, 0), False)]
+)
+def test_duplicates_markdown_anchor_link_text(monkeypatch, version, expected):
+    monkeypatch.setattr(doxygen, 'version', lambda: version)
+    assert doxygen.duplicates_markdown_anchor_link_text() is expected
+
+
 def test_has_unresolved_member_references_boundary(monkeypatch):
     monkeypatch.setattr(doxygen, 'version', lambda: (1, 9, 6))
     assert doxygen.has_unresolved_member_references() is False
@@ -450,6 +583,7 @@ def test_has_unresolved_member_references_boundary(monkeypatch):
 
 
 def test_collect_namespace_member_keys_maps_ids_to_anchors(tmp_path):
+    from poxy.pipeline.documents import load_documents
     from poxy.pipeline.xml import collect_namespace_member_keys
 
     (tmp_path / 'namespacetest.xml').write_text(
@@ -466,7 +600,7 @@ def test_collect_namespace_member_keys_maps_ids_to_anchors(tmp_path):
     # index.xml is skipped, and only namespace members count (the file-scoped #define must not appear)
     (tmp_path / 'index.xml').write_text('<doxygenindex></doxygenindex>', encoding='utf-8')
 
-    assert collect_namespace_member_keys(tmp_path) == {('code_8h.html', 'aDEAD')}
+    assert collect_namespace_member_keys(load_documents(tmp_path)) == {('code_8h.html', 'aDEAD')}
 
 
 def test_normalize_tagfile_strips_leaked_namespace_members_from_file_compound():

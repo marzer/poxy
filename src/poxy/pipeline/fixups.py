@@ -20,6 +20,8 @@ preprocess_xml, since those passes share accumulators and are not independent pe
 import copy
 import re
 
+from ..mdfilter import SENTINEL_LINK
+
 # sentinels used to smuggle inline code spans through m.css's plain-text section-heading rendering;
 # injected by normalize_section_titles (pre-m.css) and restored by the SectionTitleCodeSpans HTML fixer
 # (post-m.css). they are plain lowercase ASCII so html.escape() leaves them untouched, and m.css does not
@@ -74,14 +76,12 @@ def fix_programlisting(compounddef) -> bool:
         # fix &amp;zwj; mangling (zero-width joiners don't make sense in code blocks anyways)
         for descendant in programlisting.iterdescendants():
             if descendant.text:
-                new_text = descendant.text.replace('&amp;zwj;', '')
-                new_text = descendant.text.replace('&zwj;', '')
+                new_text = descendant.text.replace('&amp;zwj;', '').replace('&zwj;', '')
                 if new_text != descendant.text:
                     descendant.text = new_text
                     changed = True
             if descendant.tail:
-                new_text = descendant.tail.replace('&amp;zwj;', '')
-                new_text = descendant.tail.replace('&zwj;', '')
+                new_text = descendant.tail.replace('&amp;zwj;', '').replace('&zwj;', '')
                 if new_text != descendant.tail:
                     descendant.tail = new_text
                     changed = True
@@ -144,7 +144,7 @@ def sort_userdefined_sections(compounddef) -> bool:
     sectiondefs = [s for s in sectiondefs if s.find(r'header') is not None]
     for section in sectiondefs:
         compounddef.remove(section)
-    sectiondefs.sort(key=lambda s: s.find(r'header').text)
+    sectiondefs.sort(key=lambda s: s.find(r'header').text or '')
     for section in sectiondefs:
         compounddef.append(section)
         changed = True
@@ -154,13 +154,12 @@ def sort_userdefined_sections(compounddef) -> bool:
 def remove_duplicate_members(section) -> bool:
     """Remove <memberdef> entries Doxygen lists more than once (same id) within a section."""
     changed = False
-    members = [tag for tag in section.findall(r'memberdef')]
-    for i in range(len(members) - 1, 0, -1):
-        for j in range(i):
-            if members[i].get(r'id') == members[j].get(r'id'):
-                section.remove(members[i])
-                changed = True
-                break
+    ids = set()
+    for member in section.findall(r'memberdef'):
+        if member.get(r'id') in ids:
+            section.remove(member)
+            changed = True
+        ids.add(member.get(r'id'))
     return changed
 
 
@@ -194,7 +193,7 @@ def fix_leaked_keywords(section) -> bool:
                 elif type.text.startswith(kw + ' '):
                     type.text = type.text[len(kw) :].strip()
                 elif type.text.endswith(' ' + kw):
-                    type.text = type.text[: len(kw)].strip()
+                    type.text = type.text[: -len(kw)].strip()
                 else:
                     continue
                 matched_bad_keyword = True
@@ -395,6 +394,66 @@ def resolve_plain_type_references(compounddef, type_ids_by_name: dict, scope: st
         ref.text = name
         type_elem.append(ref)
         changed = True
+    return changed
+
+
+_MEMBER_ID = re.compile(r'(\w+)_1[a-z]{0,2}[0-9a-f]{32,}')
+
+
+def _class_of_member(member_id: str, type_names_by_id: dict) -> tuple:
+    """The (id, unqualified name) of the class that a member belongs to, or (None, None)."""
+    m = _MEMBER_ID.fullmatch(member_id or r'')
+    if not m or m[1] not in type_names_by_id:
+        return (None, None)
+    return (m[1], re.sub(r'<.*', r'', type_names_by_id[m[1]]).rpartition(r'::')[2].strip())
+
+
+def fix_class_name_references(compounddef, type_names_by_id: dict) -> bool:
+    """Doxygen 1.18.0 looks up the name of a class from inside the class, and finds the constructor. The
+    signatures of the members then link to the constructor, or have no link. Link them to the class."""
+    changed = False
+    for member in compounddef.iterfind(r'sectiondef/memberdef'):
+        member_class, class_name = _class_of_member(member.get(r'id'), type_names_by_id)
+        for path in (
+            r'type',
+            r'initializer',
+            r'param/type',
+            r'param/defval',
+            r'templateparamlist/param/type',
+            r'templateparamlist/param/defval',
+        ):
+            for elem in member.iterfind(path):
+                for ref in elem.iterfind(r'ref[@kindref="member"]'):
+                    refid, name = _class_of_member(ref.get(r'refid'), type_names_by_id)
+                    if refid is not None and (ref.text or r'').rpartition(r'::')[2].strip() == name:
+                        ref.set(r'refid', refid)
+                        ref.set(r'kindref', r'compound')
+                        changed = True
+                if member_class is not None and path.endswith(r'type'):
+                    changed |= _link_plain_name(elem, class_name, member_class)
+    return changed
+
+
+def _link_plain_name(elem, name: str, refid: str) -> bool:
+    """Find an unqualified name in the text of an element, and wrap each one in a <ref> to a compound."""
+    if name not in r''.join([elem.text or r'', *(child.tail or r'' for child in elem)]):
+        return False
+    pattern = re.compile(rf'(?<![\w:]){re.escape(name)}(?![\w:])')
+    changed = False
+    # includes the nodes added here, because the name can occur more than once
+    node, attr = elem, r'text'
+    while node is not None:
+        text = getattr(node, attr) or r''
+        m = pattern.search(text)
+        if m:
+            ref = elem.makeelement(r'ref', {r'refid': refid, r'kindref': r'compound'})
+            ref.text = name
+            ref.tail = text[m.end() :] or None
+            setattr(node, attr, text[: m.start()] or None)
+            elem.insert(0 if node is elem else elem.index(node) + 1, ref)
+            changed = True
+        node = (elem[0] if len(elem) else None) if node is elem else node.getnext()
+        attr = r'tail'
     return changed
 
 
@@ -640,6 +699,47 @@ def fix_leading_list_item(compounddef) -> bool:
     return changed
 
 
+def _is_blank(text) -> bool:
+    return not text or not text.strip()
+
+
+def _list_after(block):
+    """The markdown list that directly follows a block, in the same paragraph or at the start of the next one."""
+    if not _is_blank(block.tail):
+        return None
+    node = block.getnext()
+    if node is None:
+        para = block.getparent().getnext()
+        if para is None or para.tag != r'para' or not _is_blank(para.text) or not len(para):
+            return None
+        node = para[0]
+    return node if node.tag in (r'itemizedlist', r'orderedlist') else None
+
+
+def move_lists_into_empty_blocks(compounddef) -> bool:
+    """Doxygen ends a '@see', '@note' etc. at a blank line. If a list comes after the blank line, the block is
+    empty and the list is next to it. Move the list into the block."""
+    changed = False
+    for block in list(compounddef.iter(r'simplesect')):
+        if len(block) != 1 or block[0].tag != r'para' or len(block[0]) or not _is_blank(block[0].text):
+            continue
+        items = _list_after(block)
+        if items is None:
+            continue
+        old_para = items.getparent()
+        tail, items.tail = items.tail, None
+        block[0].text = None
+        block[0].append(items)
+        if old_para is block.getparent():
+            block.tail = tail
+        elif len(old_para) or not _is_blank(tail):
+            old_para.text = tail
+        else:
+            old_para.getparent().remove(old_para)
+        changed = True
+    return changed
+
+
 def strip_duplicated_ref_text(compounddef) -> bool:
     """Drop the copy of a <ref>'s own label that doxygen 1.17.0 leaves sitting in its tail. Only markdown
     in-page anchor links ('[text](#anchor)') are affected; '@ref' and cross-page links are not."""
@@ -650,6 +750,17 @@ def strip_duplicated_ref_text(compounddef) -> bool:
             continue
         ref.tail = ref.tail[len(text) :] or None
         changed = True
+    return changed
+
+
+def restore_links(compounddef) -> bool:
+    """Remove the sentinel that mdfilter.protect_links() puts before a link's destination."""
+    changed = False
+    for link in compounddef.iter(r'ulink'):
+        url = link.get(r'url', r'')
+        if url.startswith(SENTINEL_LINK):
+            link.set(r'url', url[len(SENTINEL_LINK) :])
+            changed = True
     return changed
 
 

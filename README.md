@@ -137,6 +137,24 @@ Full documentation lives in the [`docs`](docs) directory:
 For a self-contained `poxy.toml` example to copy and paste from,
 see [the one used by toml++](https://github.com/marzer/tomlplusplus/blob/master/docs/poxy.toml).
 
+### Multiple versions
+
+Poxy can build the documentation of many versions at once, with a version switcher in the navbar:
+
+```
+poxy --git-tags --min-version -6
+```
+
+This builds the default branch and the five newest versions. A version is a git tag like `v1.2.3`.
+
+-   Each version is built from a temporary git worktree. Your checkout does not change.
+-   The default branch is built in place if you have the latest commit of it checked out. This includes your
+    uncommitted changes and untracked files.
+-   Older versions do not include files that git does not track, such as generated `pages`.
+-   The versions are built in parallel. `--threads` is the limit for all of them together.
+-   A version that fails is left out with a warning, or is an error with `--werror`. A failure of the default branch is
+    always an error.
+
 ### Blogging
 
 Poxy doubles as a small static blogging platform. `poxyblog` scaffolds a post:

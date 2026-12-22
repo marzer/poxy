@@ -43,7 +43,7 @@
 							<para>fixed a crash when the value overflowed</para>
 						</listitem>
 						<listitem>
-							<para>fixed the <computeroutput>poxyentityamp</computeroutput> entity being mangled</para>
+							<para>fixed the <computeroutput>poxyentityampamp;</computeroutput> entity being mangled</para>
 						</listitem>
 					</itemizedlist>
 				</para>

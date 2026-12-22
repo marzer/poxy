@@ -7,6 +7,8 @@
 Functions and classes for working with various source control repositories.
 """
 
+import typing
+
 from .utils import *
 
 RX_REPO_PAIR = re.compile(r"""\s*([a-zA-Z0-9_+.-]+)\s*[/\\:,;|]\s*([a-zA-Z0-9_+.-]+)\s*""")
@@ -23,25 +25,22 @@ def extract_user_and_repo(s) -> tuple[str, str]:
 
 
 # =======================================================================================================================
-# GitHub
+# base class
 # =======================================================================================================================
 
 
-class GitHub:
-    KEY = r'github'
+class Repository:
+    KEY = r''
+    HOST_URI = r''
+    PAGES_PATH = r''  # the part of the URI between the repository and pages like 'issues'
 
     def __init__(self, user_and_repo: str):
-        urp = extract_user_and_repo(user_and_repo)
-        self.user = urp[0]
-        self.repository = urp[1]
-        self.uri = rf'https://github.com/{self.user}/{self.repository}'
-        self.issues_uri = rf'{self.uri}/issues'
-        self.pull_requests_uri = rf'{self.uri}/pulls'
-        self.releases_uri = rf'{self.uri}/releases'
-        self.release_badge_uri = (
-            rf'https://img.shields.io/github/v/release/{self.user}/{self.repository}?style=flat-square',
-        )
-        self.icon_filename = rf'poxy-icon-{GitHub.KEY}.svg'
+        self.user, self.repository = extract_user_and_repo(user_and_repo)
+        self.uri = rf'{self.HOST_URI}/{self.user}/{self.repository}'
+        self.issues_uri = rf'{self.uri}{self.PAGES_PATH}/issues'
+        self.releases_uri = rf'{self.uri}{self.PAGES_PATH}/releases'
+        self.release_badge_uri: typing.Optional[str] = None
+        self.icon_filename = rf'poxy-icon-{self.KEY}.svg'
 
     def __bool__(self) -> bool:
         return True
@@ -51,15 +50,34 @@ class GitHub:
 
     def make_user_uri(self, username) -> str:
         assert username is not None
-        return rf'https://github.com/{str(username).strip()}'
+        return rf'{self.HOST_URI}/{str(username).strip()}'
 
     def make_issue_uri(self, key) -> str:
         assert key is not None
         return rf'{self.issues_uri}/{str(key).strip()}'
 
     def make_pull_request_uri(self, key) -> str:
+        raise NotImplementedError
+
+
+# =======================================================================================================================
+# GitHub
+# =======================================================================================================================
+
+
+class GitHub(Repository):
+    KEY = r'github'
+    HOST_URI = r'https://github.com'
+
+    def __init__(self, user_and_repo: str):
+        super().__init__(user_and_repo)
+        self.release_badge_uri = (
+            rf'https://img.shields.io/github/v/release/{self.user}/{self.repository}?style=flat-square'
+        )
+
+    def make_pull_request_uri(self, key) -> str:
         assert key is not None
-        return rf'{self.pull_requests_uri}/{str(key).strip()}'
+        return rf'{self.uri}/pull/{str(key).strip()}'
 
 
 # =======================================================================================================================
@@ -67,37 +85,14 @@ class GitHub:
 # =======================================================================================================================
 
 
-class GitLab:
+class GitLab(Repository):
     KEY = r'gitlab'
-
-    def __init__(self, user_and_repo: str):
-        urp = extract_user_and_repo(user_and_repo)
-        self.user = urp[0]
-        self.repository = urp[1]
-        self.uri = rf'https://gitlab.com/{self.user}/{self.repository}'
-        self.issues_uri = rf'{self.uri}/-/issues'
-        self.pull_requests_uri = rf'{self.uri}/-/merge_requests'
-        self.releases_uri = rf'{self.uri}/-/releases'
-        self.release_badge_uri = None  # todo
-        self.icon_filename = rf'poxy-icon-{GitLab.KEY}.svg'
-
-    def __bool__(self) -> bool:
-        return True
-
-    def __str__(self) -> str:
-        return rf'{self.user}/{self.repository}'
-
-    def make_user_uri(self, username) -> str:
-        assert username is not None
-        return rf'https://gitlab.com/{str(username).strip()}'
-
-    def make_issue_uri(self, key) -> str:
-        assert key is not None
-        return rf'{self.issues_uri}/{str(key).strip()}'
+    HOST_URI = r'https://gitlab.com'
+    PAGES_PATH = r'/-'
 
     def make_pull_request_uri(self, key) -> str:
         assert key is not None
-        return rf'{self.pull_requests_uri}/{str(key).strip()}'
+        return rf'{self.uri}/-/merge_requests/{str(key).strip()}'
 
 
 # =======================================================================================================================
@@ -107,4 +102,4 @@ class GitLab:
 TYPES = (GitHub, GitLab)
 KEYS = tuple([t.KEY for t in TYPES])
 
-__all__ = ['GitHub', 'GitHub', 'TYPES', 'KEYS']
+__all__ = ['GitHub', 'GitLab', 'TYPES', 'KEYS']
