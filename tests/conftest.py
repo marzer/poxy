@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from poxy import doxygen
+
 sys.path.insert(0, str(Path(__file__).parent))
 
 
@@ -23,4 +25,9 @@ def pytest_addoption(parser):
 
 @pytest.fixture(scope='session')
 def regenerate(request) -> bool:
-    return bool(request.config.getoption('--regenerate'))
+    if not request.config.getoption('--regenerate'):
+        return False
+    if doxygen.version() != doxygen.REFERENCE_VERSION:
+        reference = '.'.join(str(v) for v in doxygen.REFERENCE_VERSION)
+        pytest.exit(f'--regenerate needs doxygen {reference}, found {doxygen.version_string()}', returncode=1)
+    return True

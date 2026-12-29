@@ -16,10 +16,10 @@ import threading
 
 from colorama import Fore, Style
 
-from .config import CONFIG_CANDIDATES
+from .config import CONFIG_CANDIDATES, Warnings
 from .project import thread_count
 from .utils import *
-from .workers import worker_command
+from .workers import start_worker, worker_command
 
 # =======================================================================================================================
 # git
@@ -48,17 +48,15 @@ def warn(message: str):
 
 
 class Version:
-    __HEAD = (999999, 999999, 999999, 999999)
-
     def __init__(self, name: str, number: typing.Optional[tuple] = None, commit: str = ''):
         """number: None for the default branch"""
         self.name = name  # tag or branch
-        self.number = number or self.__HEAD
+        self.number = number
         self.commit = commit
 
     @property
     def is_head(self) -> bool:
-        return self.number == self.__HEAD
+        return self.number is None
 
     @property
     def label(self) -> str:
@@ -73,19 +71,19 @@ def parse_version(text: str) -> typing.Optional[tuple]:
 def filter_versions(
     versions: typing.Sequence[Version], squash_patches: bool, min_version: typing.Optional[str]
 ) -> list[Version]:
-    """versions: newest first"""
+    """versions: the default branch, then the tags with the newest first"""
     versions = list(versions)
     if squash_patches:
         newest = {}
         for version in versions:
-            newest.setdefault(version.number[:2], version)
+            newest.setdefault(version.number and version.number[:2], version)
         versions = list(newest.values())
     if min_version is None:
         return versions
     min_version = re.sub(r'\s+', '', str(min_version))
     min_number = parse_version(min_version)
     if min_number:
-        return [v for v in versions if v.number >= min_number]
+        return [v for v in versions if v.number is None or v.number >= min_number]
     if re.fullmatch(r'-0*[1-9][0-9]*', min_version):
         return versions[: -int(min_version)]
     raise Error(r'min-version: expected semver tag or negative integer')
@@ -132,7 +130,8 @@ def find_head_commit(repo: Path, branch: str) -> str:
 def find_versions(repo: Path, squash_patches: bool, min_version: typing.Optional[str]) -> list[Version]:
     tags = [(tag, parse_version(tag)) for tag in git('tag', cwd=repo).splitlines()]
     tags = [Version(tag, number) for tag, number in tags if number]
-    tags.sort(key=lambda v: v.number, reverse=True)
+    # some projects move the tag v1 to each new 1.x release, so v1.0.0 is the better one for 1.0.0
+    tags.sort(key=lambda v: (v.number, v.name.count(r'.')), reverse=True)
     versions = filter_versions([Version(find_default_branch(repo)), *tags], squash_patches, min_version)
     for version in versions:
         if version.is_head:
@@ -185,13 +184,19 @@ class MultiVersionBuild:
         self.__process_lock = threading.Lock()
         self.__processes: list[subprocess.Popen] = []
         self.__cancelled = False
-        self.__previous_sigterm = None
+        self.__previous_handlers = {}
 
     def __enter__(self):
-        def on_sigterm(*_):
-            raise SystemExit(128 + signal.SIGTERM)
+        def on_signal(number, _):
+            # a terminal that closes can send SIGHUP twice, and the second one must not stop the cleanup
+            signal.signal(number, signal.SIG_IGN)
+            raise SystemExit(128 + number)
 
-        self.__previous_sigterm = signal.signal(signal.SIGTERM, on_sigterm)
+        for name in (r'SIGTERM', r'SIGHUP'):
+            number = getattr(signal, name, None)  # windows has no SIGHUP
+            # nohup ignores SIGHUP
+            if number is not None and signal.getsignal(number) != signal.SIG_IGN:
+                self.__previous_handlers[number] = signal.signal(number, on_signal)
         # newer git cannot remove a worktree if a killed run left its path registered
         self.__remove_worktrees()
         delete_directory(self.__temp_dir)
@@ -203,7 +208,8 @@ class MultiVersionBuild:
         self.__remove_worktrees()
         if not self.__args.nocleanup:
             delete_directory(self.__temp_dir)
-        signal.signal(signal.SIGTERM, self.__previous_sigterm)
+        for number, handler in self.__previous_handlers.items():
+            signal.signal(number, handler)
 
     def __version_dir(self, version: Version, name: str) -> Path:
         return self.__temp_dir / (r'head' if version.is_head else version.name) / name
@@ -229,12 +235,24 @@ class MultiVersionBuild:
             git('worktree', 'add', '--detach', '--force', path, version.commit, cwd=self.__repo)
         has_submodules = re.search(r'^[ +]', run_git('submodule', 'status', cwd=self.__repo).stdout, flags=re.M)
         if has_submodules and (path / r'.gitmodules').is_file():
-            git('submodule', 'update', '--init', '--recursive', cwd=path)
+            # --init writes to the config, which all worktrees share with the checkout of the user
+            active = run_git('config', '--get-all', 'submodule.active', cwd=self.__repo).stdout.splitlines()
+            options = [o for pathspec in active or [r'.'] for o in (r'-c', rf'submodule.active={pathspec}')]
+            git(*options, 'submodule', 'update', '--recursive', cwd=path)
         return path
 
     def __find_config(self, version: Version) -> typing.Optional[Path]:
         source_dir = self.__source_dir(version)
         return next((source_dir / c for c in self.__configs if (source_dir / c).is_file()), None)
+
+    def __treats_warnings_as_errors(self, version: Version) -> bool:
+        config = self.__find_config(version)
+        if config is None:
+            return False
+        try:
+            return bool(Warnings(toml.loads(read_all_text_from_file(config))).treat_as_errors)
+        except (AttributeError, ValueError):
+            return False  # the worker reports the errors in the config
 
     def __run_worker(self, version: Version, *worker_args, config: Path, threads: typing.Optional[int] = None):
         command = worker_command(
@@ -248,14 +266,8 @@ class MultiVersionBuild:
         with self.__process_lock:
             if self.__cancelled:
                 raise Error(r'cancelled')
-            process = subprocess.Popen(
-                command,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                encoding='utf-8',
-                errors='replace',
-                start_new_session=True,  # so that the processes it starts can be killed with it
-            )
+            # a new session, so that the processes it starts can be killed with it
+            process = start_worker(command, start_new_session=True)
             self.__processes.append(process)
         stdout, stderr = process.communicate()
         return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
@@ -318,7 +330,11 @@ class MultiVersionBuild:
             return False
 
     def build(self, versions: typing.Sequence[Version]) -> list[Version]:
-        """Builds the versions, and returns the ones that were successful."""
+        """Builds the versions, and returns the ones that were successful. The first one is the default branch."""
+        if self.__args.werror is None:
+            # old configs cannot be changed, so they must not decide if the run fails
+            werror = self.__treats_warnings_as_errors(versions[0])
+            self.__args = argparse.Namespace(**{**vars(self.__args), r'werror': werror})
         threads = thread_count(self.__args.threads)
         jobs = min(len(versions), threads)
         print(rf'Generating documentation ({jobs} at a time)', flush=True)

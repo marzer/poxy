@@ -10,14 +10,10 @@
 			<para>
 				<itemizedlist>
 					<listitem>
-						<para>
-							<ref refid="blog_tag_cpp" kindref="compound">Posts tagged "c++"</ref>
-						</para>
+						<para><ref refid="blog_tag_cpp" kindref="compound">Posts tagged "c++"</ref></para>
 					</listitem>
 					<listitem>
-						<para>
-							<ref refid="blog_tag_release_notes" kindref="compound">Posts tagged "release notes"</ref>
-						</para>
+						<para><ref refid="blog_tag_release_notes" kindref="compound">Posts tagged "release notes"</ref> </para>
 					</listitem>
 				</itemizedlist>
 			</para>

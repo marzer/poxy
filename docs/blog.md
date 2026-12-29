@@ -58,7 +58,8 @@ the file does, which is a deliberate act you can see in a diff. Two posts that r
 are an error naming both files.
 
 `poxyblog` builds the name for you from the title you give it, so a new post still gets a readable URL
-without you thinking about it.
+without you thinking about it. With `--dir`, the first post of a day is `index.md`, and later ones are named after
+their titles.
 
 <br><br>
 
@@ -89,9 +90,13 @@ body's first `#` heading, and the date from the filename.
 | `draft`       | Excludes the post unless drafts are enabled                                  |
 | `description` | Used as the excerpt, the page brief, and the feed and social summaries       |
 | `tags`        | Generates tag pages and adds tag links to the post                           |
-| `aliases`     | Old page names that should redirect here                                     |
+| `aliases`     | Old page names that should redirect here, the oldest first                   |
 
-An unrecognised key is an error naming the file, so a typo cannot silently do nothing.
+An unrecognised key is an error naming the file, so a typo cannot silently do nothing. A block without a closing
+`+++` is an error too.
+
+Without a `description`, the excerpt is the first paragraph of the post, cut at 280 characters. To end it earlier,
+put `<!--more-->` in that paragraph.
 
 YAML front matter is not supported. A post starting with `---` is rejected with a message saying so.
 
@@ -122,8 +127,10 @@ Poxy copies the file to `blog/YYYY-MM-DD/` in the output and points the image at
 in one post never overwrites another's. Subdirectories work too, referenced by their path relative to the
 post: `![](figures/flame.svg)`.
 
-External images need no setup. Poxy routes them through the same rewrite, so a post's images all reach
-the page the same way.
+Links work in the same way: `[the raw data](results.csv)`. Files and directories with a name that starts
+with `.` are not copied.
+
+External images need no setup.
 
 An image in a post is scaled to the width of the text, so clicking one opens it full-size in an overlay,
 which closes on a click, on the close button, or on escape. [`lightbox`] turns that off; the alt text
@@ -162,11 +169,13 @@ draft = true
 +++
 ```
 
-A draft is skipped entirely. To preview one locally:
+A draft is not built. To preview one locally:
 
 ```sh
 poxy --drafts
 ```
+
+The media files of a draft are published if a post that is not a draft is in the same directory.
 
 Built drafts carry a `Draft` chip and `noindex`, so publishing one by accident does not put it in front
 of a search engine.
@@ -193,12 +202,14 @@ site_url = 'https://marzer.github.io/tomlplusplus'
 ```
 
 With it set, poxy writes an RSS 2.0 feed at `feed.xml`, advertises it for autodiscovery in every page's
-`<head>`, links it in the footer, and writes a `sitemap.xml`. Without it, neither is generated, since
-both need absolute URLs and a wrong base URL in a published feed is worse than no feed.
+`<head>`, links it in the footer, and writes a `sitemap.xml` and a `404.html`. Without it, poxy does not
+generate these three files.
 
-Feed entries are identified by a `tag:` URI, not by their URL, so renaming a post does not re-deliver it
-to everyone subscribed. The file carries no build timestamp, so an unchanged blog produces
-a byte-identical feed every run and does not churn in version control.
+The id of a feed entry is made from the page name of the post, or from the first alias of the form
+`blog_<YYYY>_<MM>_<DD>_<slug>`. A feed reader shows a post again if the id changes. To prevent this,
+[keep the oldest name first](#renaming-a-post).
+
+The feed has no build timestamp. The file only changes when the blog changes.
 
 <br><br>
 
@@ -217,6 +228,9 @@ aliases = ["blog_2026_03_02_shipping_version_2"]
 An alias is taken as the literal page name, so paste the old URL rather than a tidied-up version of it;
 a trailing `.html` is fine. This is what rescues a page Doxygen used to name, whose URL looked nothing
 like a slug.
+
+If you rename a post more than once, add each new alias at the end of the list. The first alias is the id
+of the post in the feed.
 
 Stubs redirect immediately, declare the new page as canonical, carry `noindex`, and stay out of the
 sitemap.

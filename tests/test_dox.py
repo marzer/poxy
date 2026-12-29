@@ -7,7 +7,10 @@
 Unit tests for the markdown -> synthetic .dox page compiler (poxy.dox).
 """
 
-from poxy.dox import markdown_to_dox
+import pytest
+
+from poxy.dox import markdown_to_dox, page_header
+from poxy.mdfilter import SENTINEL_AT
 
 
 def test_page_directive_and_comment_form():
@@ -97,3 +100,27 @@ def test_setext_headings_are_converted_then_promoted():
 
 def test_crlf_input_produces_lf_output():
     assert '\r' not in markdown_to_dox('# T\r\n\r\nbody\r\n', 'p', 'T')
+
+
+@pytest.mark.parametrize(
+    'title,expected', [('A b', 'A b'), ('@ref x', f'{SENTINEL_AT}ref x'), ('A\nb', 'A b'), ('A */ b', 'A */ b')]
+)
+def test_page_header(title, expected):
+    assert page_header('p', title) == f'/// @page p {expected}'
+
+
+def test_a_brief_with_a_line_break_stays_in_the_comment():
+    assert '/// @brief a b\n///\n/// Body.\n' in markdown_to_dox('Body.\n', 'p', 'P', brief='a\nb')
+
+
+def test_commands_are_text_without_has_commands():
+    assert '/// @note x\n' in markdown_to_dox('@note x\n', 'p', 'P')
+    assert f'/// {SENTINEL_AT}note x\n' in markdown_to_dox('@note x\n', 'p', 'P', has_commands=False)
+
+
+@pytest.mark.parametrize('body', ['- [A](#a)\n- [B](#b)\n\n## A\n\n## B\n', '[TOC]\n\n## A\n\n## B\n'])
+@pytest.mark.parametrize('toc', [True, False])
+def test_a_page_has_one_toc(body, toc):
+    out = markdown_to_dox(body, 'p', 'P', toc=toc)
+    assert out.count('@tableofcontents') == 1
+    assert '](#' not in out

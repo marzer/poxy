@@ -1,0 +1,728 @@
+/*
+	The page around the article: header, sidebar, table of contents, footer.
+*/
+
+:root {
+	--poxy-accent-chroma: 0.15;
+	--poxy-accent-hue: 250;
+
+	--poxy-header-height: 3.5rem;
+	--poxy-sidebar-width: 17rem;
+	--poxy-toc-width: 16rem;
+	--poxy-article-width: 50rem;
+	--poxy-article-padding: 2rem; /* on each side */
+	--poxy-frame-width: 100rem;
+	/* on each side of the frame. only valid where a percentage is relative to the window width */
+	--poxy-frame-margin: max(0px, (100% - var(--poxy-frame-width)) / 2);
+}
+
+html {
+	height: 100%;
+	background-color: var(--background-color);
+	scroll-padding-top: calc(var(--poxy-header-height) + 1rem);
+	scrollbar-color: color-mix(in oklab, var(--dim-color) 70%, transparent) transparent;
+	scrollbar-gutter: stable; /* the content stays in place between pages with and without a scrollbar */
+}
+/* an overlay cannot cover the scrollbar gutter, which has the background colour of the root */
+html:is(.poxy-drawer-open, :has(.m-doc-search:target, .poxy-lightbox-overlay[open])) {
+	background-color: color-mix(in srgb, var(--poxy-overlay-color) var(--poxy-overlay-opacity), var(--background-color));
+}
+html:is(.poxy-drawer-open, :has(.m-doc-search:target, .poxy-lightbox-overlay[open])) > body {
+	isolation: isolate; /* the borders of figures have a negative z-index */
+	background-color: var(--background-color);
+}
+
+body {
+	display: flex;
+	flex-direction: column;
+	min-height: 100%;
+	-webkit-text-size-adjust: 100%;
+}
+
+:focus-visible {
+	outline: 2px solid var(--poxy-accent-color);
+	outline-offset: 2px;
+	border-radius: 0.2rem;
+}
+
+.poxy-skip-link {
+	position: fixed;
+	top: 0.5rem;
+	left: 0.5rem;
+	z-index: 20;
+	padding: 0.5rem 1rem;
+	border-radius: var(--border-radius);
+	background-color: var(--poxy-raised-color);
+	box-shadow: var(--poxy-shadow-lg);
+}
+.poxy-skip-link:not(:focus) {
+	transform: translateY(-200%);
+}
+
+kbd {
+	padding: 0.1em 0.4em;
+	border: 1px solid var(--poxy-border-color);
+	border-radius: 0.25rem;
+	background-color: var(--poxy-surface-1);
+	color: var(--dim-color);
+	font-family: inherit;
+	font-size: 0.8em;
+	line-height: 1.4;
+	white-space: nowrap;
+}
+
+/* ---- header ---- */
+
+body > header {
+	position: sticky;
+	top: 0;
+	left: 0;
+	right: 0;
+	z-index: 6;
+}
+body > header > nav {
+	border-bottom: 1px solid var(--poxy-border-color);
+	background-color: var(--poxy-header-color);
+}
+body > header > nav > .m-container {
+	width: 100%;
+	max-width: var(--poxy-frame-width);
+	padding: 0 1.25rem;
+}
+body > header > nav > .m-container > .m-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	min-height: var(--poxy-header-height);
+	margin: 0;
+}
+body > header > nav .m-row::after {
+	display: none;
+}
+body > header > nav .m-row > [class*="m-col-"] {
+	float: none;
+	left: 0;
+	width: auto;
+	padding: 0;
+}
+body > header > nav a {
+	line-height: 1.5rem;
+}
+body > header > nav a,
+body > header > nav a:hover {
+	text-decoration: none !important;
+}
+
+body > header > nav .m-row > #m-navbar-brand {
+	flex: 1 1 0;
+	min-width: 0;
+	padding: 0;
+	overflow: hidden;
+	color: var(--poxy-strong-text-color);
+	/* sizes in whole pixels, because the browser rounds the baseline of each font separately */
+	font-size: 19px;
+	line-height: 28px;
+	letter-spacing: -0.01em;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+body > header > nav #m-navbar-brand .m-thin {
+	margin-left: 0.6em;
+	color: var(--dim-color);
+	font-size: 16px;
+	letter-spacing: 0;
+}
+body > header > nav a#m-navbar-brand svg,
+body > header > nav a#m-navbar-brand img,
+body > header > nav #m-navbar-brand a svg,
+body > header > nav #m-navbar-brand a img {
+	width: 1.6rem;
+	height: 1.6rem;
+	margin-right: 0.6rem;
+	vertical-align: -25%;
+}
+
+body > header > nav #m-navbar-collapse {
+	padding-bottom: 0;
+}
+body > header > nav #m-navbar-collapse li,
+body > header > nav #m-navbar-collapse li a {
+	margin: 0;
+	border: none;
+}
+body > header > nav #m-navbar-collapse li a {
+	padding: 0.35rem 0.75rem;
+	border-radius: var(--border-radius);
+	font-size: 0.95rem;
+	line-height: 1.5rem;
+}
+body > header > nav #m-navbar-collapse li a:is(:hover, :focus-visible) {
+	background-color: var(--poxy-surface-2);
+	color: var(--poxy-strong-text-color);
+}
+body > header > nav #m-navbar-collapse li a#m-navbar-current {
+	background-color: var(--poxy-accent-background-color);
+	color: var(--poxy-current-color);
+}
+body > header > nav #m-navbar-collapse li a.sponsor:is(:hover, :focus-visible),
+#poxy-drawer-links a.sponsor:hover,
+body > footer > nav a.sponsor:hover {
+	color: var(--sponsor-color);
+}
+.poxy-icon svg,
+.poxy-icon img {
+	display: block;
+	width: 1.25rem;
+	height: 1.25rem;
+	margin: 0.125rem 0;
+}
+
+/* the search button */
+a.m-doc-search-icon svg {
+	flex: none;
+	width: 1.1rem;
+	height: 1.1rem !important; /* m.css has an inline style */
+	fill: currentColor;
+}
+a.m-doc-search-icon:is(:hover, :focus-visible) svg {
+	fill: currentColor;
+}
+/* the one on narrow screens */
+#navigation .m-hide-m a.m-doc-search-icon {
+	display: block;
+	padding: 0.5rem 0;
+}
+#navigation .m-hide-m a.m-doc-search-icon svg {
+	display: block;
+	width: 1.35rem;
+	height: 1.35rem !important;
+}
+
+@media screen and (min-width: 768px) {
+	body > header > nav > .m-container > .m-row {
+		flex-wrap: nowrap;
+	}
+	body > header > nav .m-row > #m-navbar-brand {
+		min-width: 6rem;
+	}
+	body > header > nav #m-navbar-collapse > .m-row,
+	body > header > nav #m-navbar-collapse > .m-row > ol {
+		display: flex;
+		align-items: center;
+		gap: 0.15rem;
+		margin: 0;
+	}
+	body > header > nav #m-navbar-collapse > .m-row > ol {
+		flex-wrap: wrap;
+	}
+	body > header > nav #m-navbar-collapse a.m-doc-search-icon {
+		display: flex;
+		align-items: center;
+		gap: 0.6rem;
+		margin-left: 0.5rem;
+		padding: 0.25rem 0.5rem 0.25rem 0.75rem;
+		border: 1px solid var(--poxy-border-color);
+		background-color: var(--poxy-surface-1);
+	}
+	.poxy-search-label {
+		min-width: 5rem;
+	}
+
+	/* the version menu */
+	body > header > nav #m-navbar-collapse > .m-row > ol > li {
+		position: relative;
+	}
+	body > header > nav #m-navbar-collapse ol ol {
+		right: 0;
+		min-width: 100%;
+		max-height: 70vh;
+		padding: 0.35rem;
+		overflow-y: auto;
+		border: 1px solid var(--poxy-border-color);
+		border-radius: var(--border-radius);
+		background-color: var(--poxy-raised-color);
+		box-shadow: var(--poxy-shadow-lg);
+	}
+	body > header > nav #m-navbar-collapse li:focus-within ol {
+		visibility: visible;
+	}
+	body > header > nav #m-navbar-collapse ol ol a {
+		width: 100%;
+	}
+}
+@media screen and (min-width: 768px) and (max-width: 1299.98px) {
+	body > header > nav #m-navbar-collapse li a {
+		padding-right: 0.4rem;
+		padding-left: 0.4rem;
+	}
+	.poxy-search-label {
+		min-width: 0;
+	}
+	#navigation kbd {
+		display: none;
+	}
+}
+@media screen and (min-width: 1000px) and (max-width: 1299.98px) {
+	body > header > nav #m-navbar-brand .m-thin {
+		display: none;
+	}
+}
+@media screen and (max-width: 767.98px) {
+	body > header > nav #m-navbar-collapse {
+		width: 100%;
+		padding-bottom: 1rem;
+	}
+	body > header > nav #m-navbar-collapse > .m-row {
+		display: flex;
+		margin: 0;
+	}
+	body > header > nav #m-navbar-collapse ol {
+		flex: 1;
+		padding: 0;
+	}
+}
+
+/* ---- sidebar ---- */
+
+#poxy-sidebar {
+	position: fixed;
+	top: calc(var(--poxy-header-height) + 1px);
+	bottom: 0;
+	left: 0;
+	z-index: 5;
+	width: var(--poxy-sidebar-width);
+	padding: 1.5rem 0.75rem 3rem;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+	scrollbar-width: thin;
+	border-right: 1px solid var(--poxy-border-color);
+	background-color: var(--background-color);
+	font-size: 0.9rem;
+	line-height: 1.4;
+}
+#poxy-sidebar ul {
+	margin: 0;
+	padding: 0;
+	list-style: none;
+}
+#poxy-sidebar li {
+	position: relative;
+}
+#poxy-sidebar a {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	padding: 0.28rem 0.5rem 0.28rem 1.5rem;
+	border-radius: 0.35rem;
+	color: var(--dim-color);
+	text-decoration: none !important;
+}
+#poxy-sidebar a > span:last-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+#poxy-sidebar a:hover {
+	background-color: var(--poxy-surface-2);
+	color: var(--poxy-strong-text-color);
+}
+#poxy-sidebar a[aria-current] {
+	background-color: var(--poxy-accent-background-color);
+	color: var(--poxy-current-color);
+	font-weight: 600;
+}
+#poxy-sidebar a.poxy-sidebar-title {
+	margin: 1.5rem 0 0.25rem;
+	padding-left: 0.5rem;
+	font-weight: 600;
+	color: var(--poxy-strong-text-color);
+}
+#poxy-sidebar a.poxy-sidebar-title:first-of-type {
+	margin-top: 0;
+}
+#poxy-sidebar ul ul {
+	margin-left: 0.7rem;
+	padding-left: 0.3rem;
+	border-left: 1px solid var(--poxy-border-color);
+}
+#poxy-sidebar li > button {
+	position: absolute;
+	top: 0;
+	left: 0;
+	width: 1.5rem;
+	height: 1.85rem;
+	padding: 0;
+	border: none;
+	border-radius: 0.35rem;
+	background: none;
+	color: var(--dim-color);
+	cursor: pointer;
+}
+#poxy-sidebar li > button::before {
+	display: block;
+	margin: auto;
+}
+#poxy-sidebar li > button:hover {
+	color: var(--poxy-strong-text-color);
+}
+
+.poxy-kind {
+	--poxy-kind-color: var(--dim-color);
+
+	flex: none;
+	width: 1.15rem;
+	border-radius: 0.25rem;
+	background-color: color-mix(in oklab, var(--poxy-kind-color) 16%, transparent);
+	color: color-mix(in oklab, var(--poxy-kind-color) 75%, var(--poxy-strong-text-color));
+	font-size: 0.7rem;
+	font-weight: 600;
+	line-height: 1.15rem;
+	text-align: center;
+}
+.poxy-kind[data-kind="namespace"] {
+	--poxy-kind-color: var(--code-color-namespaces);
+}
+.poxy-kind[data-kind="namespace"]::before {
+	content: "N";
+}
+.poxy-kind[data-kind="class"] {
+	--poxy-kind-color: var(--code-color-typenames);
+}
+.poxy-kind[data-kind="class"]::before {
+	content: "C";
+}
+.poxy-kind[data-kind="struct"] {
+	--poxy-kind-color: var(--info-color);
+}
+.poxy-kind[data-kind="struct"]::before {
+	content: "S";
+}
+.poxy-kind[data-kind="union"] {
+	--poxy-kind-color: var(--warning-color);
+}
+.poxy-kind[data-kind="union"]::before {
+	content: "U";
+}
+.poxy-kind[data-kind="concept"] {
+	--poxy-kind-color: var(--special-color);
+}
+.poxy-kind[data-kind="concept"]::before {
+	content: "Co";
+}
+
+#poxy-drawer-links,
+#poxy-menu-button,
+#poxy-backdrop {
+	display: none;
+}
+
+/* ---- article ---- */
+
+body > main {
+	flex: 1 0 auto;
+	width: 100%;
+	padding: 1.5rem 0 3rem;
+}
+body > footer {
+	flex-shrink: 0;
+}
+main article > .m-container {
+	width: auto;
+	max-width: calc(var(--poxy-article-width) + 2 * var(--poxy-article-padding));
+	padding: 0 var(--poxy-article-padding);
+}
+.poxy-wide main article > .m-container {
+	max-width: none;
+}
+main article > .m-container > .m-row {
+	margin: 0;
+}
+main article > .m-container > .m-row > .m-col-l-10 {
+	float: none;
+	left: 0;
+	width: 100%;
+	padding: 0.5rem 0;
+}
+
+/* ---- table of contents ---- */
+
+article nav#poxy-toc.m-block {
+	margin: 0 0 2rem;
+	padding: 0.75rem 1rem;
+	border: 1px solid var(--poxy-border-color);
+	border-radius: var(--border-radius);
+	background-color: var(--poxy-surface-1);
+	font-size: 0.9rem;
+	line-height: 1.4;
+}
+#poxy-toc h3 {
+	margin: 0;
+	font-size: 0.95rem;
+}
+#poxy-toc h3 > button {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	width: 100%;
+	padding: 0;
+	border: none;
+	background: none;
+	color: inherit;
+	font: inherit;
+	cursor: pointer;
+}
+.poxy-js #poxy-toc:not(.poxy-toc-open) > ul {
+	display: none;
+}
+#poxy-toc ul {
+	padding-left: 0;
+	list-style: none;
+}
+#poxy-toc > ul {
+	margin: 0.75rem 0 0;
+}
+#poxy-toc li {
+	margin: 0;
+}
+#poxy-toc ul ul {
+	padding-left: 0.9rem;
+}
+#poxy-toc a {
+	display: block;
+	padding: 0.2rem 0;
+	color: var(--dim-color);
+	text-decoration: none !important;
+}
+#poxy-toc a:hover {
+	color: var(--poxy-strong-text-color);
+}
+
+/* ---- footer ---- */
+
+body > footer > nav {
+	width: calc(100% - 2 * var(--poxy-article-padding));
+	max-width: var(--poxy-article-width);
+	margin: 0 auto;
+	padding: 2rem 0;
+	border-top: 1px solid var(--poxy-border-color);
+	line-height: 1.8;
+}
+body > footer > nav .m-container {
+	width: auto;
+	padding: 0;
+}
+body > footer > nav .m-row > .m-col-l-10 {
+	float: none;
+	left: 0;
+	width: 100%;
+	padding: 0;
+}
+
+/* ---- layouts ---- */
+
+@media screen and (min-width: 1000px) {
+	.poxy-has-sidebar body > main,
+	.poxy-has-sidebar body > footer {
+		padding-left: calc(var(--poxy-frame-margin) + var(--poxy-sidebar-width));
+	}
+	#poxy-sidebar {
+		left: var(--poxy-frame-margin);
+	}
+}
+
+@media screen and (min-width: 1300px) {
+	html:not(.poxy-wide) > body > main,
+	html:not(.poxy-wide) > body > footer {
+		padding-right: calc(var(--poxy-frame-margin) + var(--poxy-toc-width));
+	}
+	article nav#poxy-toc.m-block {
+		position: fixed;
+		top: calc(var(--poxy-header-height) + 1px);
+		right: var(--poxy-frame-margin);
+		bottom: 0;
+		z-index: 4;
+		width: var(--poxy-toc-width);
+		margin: 0;
+		padding: 2rem 1.25rem 2rem 0;
+		overflow-y: auto;
+		scrollbar-width: thin;
+		border: none;
+		border-radius: 0;
+		background: none;
+	}
+	.poxy-js #poxy-toc:not(.poxy-toc-open) > ul {
+		display: block;
+	}
+	#poxy-toc h3 > button {
+		cursor: default;
+	}
+	#poxy-toc h3 > button::after {
+		display: none;
+	}
+	#poxy-toc > ul {
+		border-left: 1px solid var(--poxy-border-color);
+	}
+	#poxy-toc li {
+		padding-left: 0.9rem;
+	}
+	#poxy-toc ul ul {
+		margin-left: -0.9rem;
+	}
+	#poxy-toc ul ul li {
+		padding-left: 1.8rem;
+	}
+	#poxy-toc a {
+		position: relative;
+	}
+	#poxy-toc a[aria-current] {
+		color: var(--poxy-accent-color);
+	}
+	#poxy-toc a[aria-current]::before {
+		content: "";
+		position: absolute;
+		top: 0.2rem;
+		bottom: 0.2rem;
+		left: calc(-0.9rem - 1px);
+		width: 2px;
+		border-radius: 1px;
+		background-color: var(--poxy-accent-color);
+	}
+	#poxy-toc ul ul a[aria-current]::before {
+		left: calc(-1.8rem - 1px);
+	}
+}
+
+/* the sidebar is a drawer, and replaces the menu of m.css */
+@media screen and (max-width: 999.98px) {
+	.poxy-has-sidebar #m-navbar-collapse,
+	.poxy-has-sidebar #m-navbar-show,
+	.poxy-has-sidebar #m-navbar-hide {
+		display: none !important;
+	}
+	.poxy-has-sidebar #navigation .m-hide-m {
+		display: block;
+	}
+	.poxy-has-sidebar #poxy-menu-button {
+		display: block;
+		flex: none;
+		width: 2.5rem;
+		height: 2.5rem;
+		margin: 0 0.35rem 0 -0.6rem;
+		padding: 0;
+		border: none;
+		border-radius: var(--border-radius);
+		background: linear-gradient(currentColor 0 0) center / 1.15rem 2px no-repeat;
+		color: var(--poxy-strong-text-color);
+		cursor: pointer;
+	}
+	#poxy-menu-button::before {
+		content: "";
+		display: block;
+		width: 1.15rem;
+		height: 0.8rem;
+		margin: auto;
+		border: solid currentColor;
+		border-width: 2px 0;
+	}
+	#poxy-sidebar {
+		z-index: 7;
+		width: min(20rem, 85vw);
+		visibility: hidden;
+		content-visibility: hidden;
+		transform: translateX(-100%);
+		transition:
+			transform 0.2s ease-out,
+			visibility 0.2s,
+			content-visibility 0.2s allow-discrete;
+	}
+	.poxy-drawer-open #poxy-sidebar {
+		visibility: visible;
+		content-visibility: visible;
+		transform: none;
+		box-shadow: var(--poxy-shadow-lg);
+	}
+	.poxy-drawer-open #poxy-backdrop {
+		display: block;
+		position: fixed;
+		inset: 0;
+		z-index: 5;
+		background-color: var(--search-overlay-color);
+	}
+	.poxy-drawer-open body {
+		overflow: hidden;
+	}
+	#poxy-drawer-links {
+		display: flex;
+		flex-wrap: wrap;
+		margin-bottom: 1.25rem !important;
+		padding-bottom: 1.25rem !important;
+		border-bottom: 1px solid var(--poxy-border-color);
+	}
+	#poxy-drawer-links > li {
+		width: 50%;
+	}
+	#poxy-drawer-links > li.poxy-drawer-icon {
+		width: auto;
+	}
+	#poxy-drawer-links > li.poxy-drawer-menu {
+		width: 100%;
+	}
+	#poxy-drawer-links a {
+		padding: 0.5rem;
+		font-size: 0.95rem;
+	}
+	#poxy-drawer-links ol {
+		display: flex;
+		flex-wrap: wrap;
+		margin: 0 0 0 0.5rem;
+		padding: 0;
+		border-left: 1px solid var(--poxy-border-color);
+		list-style: none;
+	}
+}
+
+@media screen and (max-width: 767.98px) {
+	body > header > nav > .m-container {
+		padding: 0 1rem;
+	}
+	:root {
+		--poxy-article-padding: 1rem;
+	}
+	body > main {
+		padding-top: 0.75rem;
+	}
+	body > header > nav #m-navbar-brand .m-thin {
+		display: none;
+	}
+	.poxy-search-label,
+	#navigation kbd {
+		display: none;
+	}
+
+	/* m.css extends these to the edges of the window */
+	main article .m-container-inflatable > .m-row > [class*="m-col-"] > pre,
+	main article .m-container-inflatable > .m-row > [class*="m-col-"] section > pre {
+		border-right: none;
+		border-left: none;
+		border-radius: 0;
+	}
+}
+
+.poxy-not-found {
+	max-width: 40rem;
+	margin: 0 auto;
+	padding: 20vh 2rem;
+}
+.poxy-not-found h1,
+.poxy-not-found p {
+	text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	*,
+	::before,
+	::after {
+		animation-duration: 0.01ms !important;
+		transition-duration: 0.01ms !important;
+	}
+}

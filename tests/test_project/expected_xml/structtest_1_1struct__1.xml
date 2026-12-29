@@ -5,27 +5,29 @@
 		<includes local="no">code.h</includes>
 		<innerclass refid="structtest_1_1struct__1_1_1nested__struct" prot="public">test::struct_1::nested_struct</innerclass>
 		<sectiondef kind="public-type">
-			<memberdef kind="enum" id="structtest_1_1struct__1_poxyhash0" prot="public" static="no" strong="yes">
+			<memberdef kind="enum" id="structtest_1_1struct__1_1nested_enum" prot="public" static="no" strong="yes">
 				<type/>
 				<name>nested_enum</name>
 				<qualifiedname>test::struct_1::nested_enum</qualifiedname>
-				<enumvalue id="structtest_1_1struct__1_poxyhash1" prot="public">
+				<enumvalue id="structtest_1_1struct__1_1nested_enum-val_0" prot="public">
 					<name>val_0</name>
 					<briefdescription>
 						<para>Value zero. </para>
 					</briefdescription>
 					<detaileddescription></detaileddescription>
 				</enumvalue>
-				<enumvalue id="structtest_1_1struct__1_poxyhash2" prot="public">
+				<enumvalue id="structtest_1_1struct__1_1nested_enum-val-1" prot="public">
 					<name>val_1</name>
-					<initializer>= 1</initializer><briefdescription>
+					<initializer>= 1</initializer>
+					<briefdescription>
 						<para>Value one. </para>
 					</briefdescription>
 					<detaileddescription></detaileddescription>
 				</enumvalue>
-				<enumvalue id="structtest_1_1struct__1_poxyhash3" prot="public">
+				<enumvalue id="structtest_1_1struct__1_1nested_enum-val_2" prot="public">
 					<name>val_2</name>
-					<initializer>= 2</initializer><briefdescription>
+					<initializer>= 2</initializer>
+					<briefdescription>
 						<para>Value two. </para>
 					</briefdescription>
 					<detaileddescription></detaileddescription>
@@ -41,13 +43,14 @@
 			</memberdef>
 		</sectiondef>
 		<sectiondef kind="public-static-attrib">
-			<memberdef kind="variable" id="structtest_1_1struct__1_poxyhash4" prot="public" static="yes" constexpr="yes" mutable="no">
+			<memberdef kind="variable" id="structtest_1_1struct__1_1static_variable" prot="public" static="yes" constexpr="yes" mutable="no">
 				<type>bool</type>
 				<definition>bool test::struct_1::static_variable</definition>
 				<argsstring/>
 				<name>static_variable</name>
 				<qualifiedname>test::struct_1::static_variable</qualifiedname>
-				<initializer>= false</initializer><briefdescription>
+				<initializer>= false</initializer>
+				<briefdescription>
 					<para>A static variable. </para>
 				</briefdescription>
 				<detaileddescription>
@@ -65,11 +68,11 @@
 		</detaileddescription>
 		<location file="src/code.h" line="102" column="1" bodyfile="src/code.h" bodystart="103" bodyend="123"/>
 		<listofallmembers>
-			<member refid="structtest_1_1struct__1_poxyhash0" prot="public" virt="non-virtual">
+			<member refid="structtest_1_1struct__1_1nested_enum" prot="public" virt="non-virtual">
 				<scope>test::struct_1</scope>
 				<name>nested_enum</name>
 			</member>
-			<member refid="structtest_1_1struct__1_poxyhash4" prot="public" virt="non-virtual">
+			<member refid="structtest_1_1struct__1_1static_variable" prot="public" virt="non-virtual">
 				<scope>test::struct_1</scope>
 				<name>static_variable</name>
 			</member>

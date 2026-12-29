@@ -1,7 +1,7 @@
 {% extends 'base.html' %}
 
+{% from 'template-params.html' import template_params %}
 {% macro entry_class(class) %}{% include 'entry-class.html' %}{% endmacro %}
-{% macro entry_concept(concept) %}{% include 'entry-concept.html' %}{% endmacro %}
 {% macro entry_typedef(typedef, mark_nonpublic=False) %}{% include 'entry-typedef.html' %}{% endmacro %}
 {% macro entry_enum(enum, mark_nonpublic=False) %}{% include 'entry-enum.html' %}{% endmacro %}
 {% macro entry_func(func, mark_nonpublic=False) %}{% include 'entry-func.html' %}{% endmacro %}
@@ -17,23 +17,27 @@
 {% block title %}{% set j = joiner('::') %}{% for name, _ in compound.breadcrumb %}{{ j() }}{{ name }}{% endfor %} {{ compound.kind }} | {{ super() }}{% endblock %}
 
 {% block main %}
+        {# the definition of a concept starts with its template parameters #}
+        {% set has_template_line = compound.templates != None and not compound.definition %}
         <h1>
-          {% if compound.templates != None %}
+          {% if has_template_line %}
           {% if compound.include %}
           <div class="m-doc-include m-code m-inverted m-right-m m-text-right"><span class="cp">#include</span> <a class="cpf" href="{{ compound.include[1] }}">{{ compound.include[0] }}</a></div>
           {% endif %}
-          {% set j = joiner(', ') %}
-          <div class="m-doc-template">template&nbsp;&lt;<span class="m-doc-template-params{% if compound.templates|length >= 3 %} m-doc-template-long{% endif %}">{% for t in compound.templates %}{{ j() }}<span class="m-doc-template-param">{{ t.type }}{% if t.name %} {{ t.name }}{% endif %}{% if t.default %} = {{ t.default }}{% endif%}</span>{% endfor %}</span>&gt;</div>
+          <div class="m-doc-template">{{ template_params(compound.templates, compound.requires) }}</div>
           {% endif %}
           {%+ for name, target in compound.breadcrumb[:-1] %}<span class="m-breadcrumb"><a href="{{ target }}">{{ name }}</a>::<wbr/></span>{% endfor %}{{ compound.breadcrumb[-1][0] }} <span class="m-thin">{{ compound.kind }}</span>{% if compound.is_final %} <span class="m-label m-flat m-warning">final</span>{% endif %}{% if compound.since %} {{ compound.since }}{% endif %}
           {# need an explicit space here otherwise the newline gets removed #}
 
-          {% if compound.include and compound.templates == None %}
+          {% if compound.include and not has_template_line %}
           <div class="m-doc-include m-code m-inverted m-text-right"><span class="cp">#include</span> <a class="cpf" href="{{ compound.include[1] }}">{{ compound.include[0] }}</a></div>
           {% endif %}
         </h1>
         {% if compound.brief %}
         <p>{{ compound.brief }}</p>
+        {% endif %}
+        {% if compound.definition %}
+<pre class="m-code m-doc-definition">{{ compound.definition }}</pre>
         {% endif %}
         {% if compound.has_template_details %}
         <table class="m-table m-fullwidth m-flat">
@@ -72,6 +76,10 @@
             <li><a href="#{{ id }}">{{ name }}</a></li>
             {% endif %}
             {% endfor %}
+            {% if compound.concept_users %}
+            <li><a href="#used-by">Used by</a></li>
+            {% endif %}
+            {% if compound.kind != 'concept' %}
             <li>
               Reference
               <ul>
@@ -140,11 +148,23 @@
                 {% endif %}
               </ul>
             </li>
+            {% endif %}
           </ul>
         </nav>
         {% endif %}
         {% if compound.description %}
 {{ compound.description }}
+        {% endif %}
+        {% if compound.concept_users %}
+        <section id="used-by">
+          <h2><a href="#used-by">Used by</a></h2>
+          <dl class="m-doc">
+            {% for user in compound.concept_users %}
+            <dt>{% if user.keyword %}{{ user.keyword }} {% endif %}<a href="{{ user.url }}" class="m-doc">{{ user.name }}</a></dt>
+            <dd>{{ user.brief }}</dd>
+            {% endfor %}
+          </dl>
+        </section>
         {% endif %}
         {% if compound.base_classes %}
         <section id="base-classes">
@@ -173,8 +193,6 @@
             {% for kind, type in compound.public_types %}
             {% if kind == 'class' %}
 {{ entry_class(type) }}
-            {% elif kind == 'concept' %}
-{{ entry_concept(type) }}
             {% elif kind == 'enum' %}
 {{ entry_enum(type) }}
             {% elif kind == 'typedef' %}
@@ -261,8 +279,6 @@
             {% for kind, type in compound.protected_types %}
             {% if kind == 'class' %}
 {{ entry_class(type) }}
-            {% elif kind == 'concept' %}
-{{ entry_concept(type) }}
             {% elif kind == 'enum' %}
 {{ entry_enum(type) }}
             {% elif kind == 'typedef' %}

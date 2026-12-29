@@ -3,6 +3,7 @@
 Every option available in a `poxy.toml`. All relative paths are resolved relative to the config file,
 not the working directory.
 
+- [accent]
 - [aliases]
 - [author]
 - [autolinks]
@@ -24,6 +25,7 @@ not the working directory.
     - [code_blocks.macros]
     - [code_blocks.namespaces]
     - [code_blocks.types]
+- [community]
 - [cpp]
 - [description]
 - [dot]
@@ -31,6 +33,7 @@ not the working directory.
     - [examples.paths]
     - [examples.recursive_paths]
     - [examples.patterns]
+    - [examples.ignore]
 - [excluded_symbols]
 - [extra_files]
 - [favicon]
@@ -41,6 +44,7 @@ not the working directory.
 - [images]
     - [images.paths]
     - [images.recursive_paths]
+    - [images.ignore]
 - [implementation_headers]
 - [inline_namespaces]
 - [internal_docs]
@@ -59,6 +63,7 @@ not the working directory.
 - [robots]
 - [scripts]
 - [show_includes]
+- [sidebar]
 - [site_url]
 - [sitemap]
 - [sources]
@@ -66,6 +71,7 @@ not the working directory.
     - [sources.paths]
     - [sources.recursive_paths]
     - [sources.patterns]
+    - [sources.ignore]
     - [sources.strip_paths]
     - [sources.strip_includes]
 - [sponsor]
@@ -79,6 +85,32 @@ not the working directory.
     - [warnings.undocumented]
 
 <br> <!-- ========================================================================================================== -->
+
+## `accent`
+
+The accent colour of the generated HTML pages. It is used for links, buttons and the current page in the sidebar.
+
+#### Schema:
+
+A `string` in the form `#rgb` or `#rrggbb`.
+
+#### Default:
+
+Blue.
+
+#### Example:
+
+```toml
+accent = '#e0567f'
+```
+
+#### ℹ&#xFE0F; Notes:
+
+Only the hue and saturation of the colour are used. Each theme sets the brightness, so that text stays readable.
+
+Has no effect if [`theme`] is `custom`.
+
+<br><br> <!-- ====================================================================================================== -->
 
 ## `aliases`
 
@@ -98,7 +130,7 @@ A table containing `alias` &rArr; `substitution` mappings.
 
 #### Related Doxygen options:
 
-[ALIASES]
+[ALIASES][doxygen_aliases]
 
 <br><br> <!-- ====================================================================================================== -->
 
@@ -135,6 +167,11 @@ A table containing `regex` &rArr; `uri` mappings. `uri` can be local or a fully-
 '(?:toml::)?node[_ ]views?'    = 'classtoml_1_1node__view.html'
 ```
 
+#### ℹ&#xFE0F; Notes:
+
+Poxy has built-in autolinks for the C++ standard library and some other well-known names. Yours are applied first.
+A built-in one is not used if your project has a symbol with the same name.
+
 <br><br> <!-- ====================================================================================================== -->
 
 ## `badges`
@@ -152,6 +189,10 @@ A table containing `description` &rArr; `[ image, uri ]` mappings. `image` can b
 'C++20'       = [ 'badge-C++20.svg', 'https://en.cppreference.com/w/cpp/compiler_support' ]
 'TOML v1.0.0' = [ 'badge-TOML.svg', 'https://toml.io/en/v1.0.0' ]
 ```
+
+#### ℹ&#xFE0F; Notes:
+
+Add local images to [`extra_files`] too, so that they are copied to the output.
 
 <br><br> <!-- ====================================================================================================== -->
 
@@ -224,7 +265,7 @@ The page id of the blog index, which also names its output file.
 
 #### Schema:
 
-A `string`.
+A `string` of letters, digits, `_`, `-` and `.`.
 
 #### Default:
 
@@ -361,7 +402,8 @@ When setting this value to `true`, poxy will search for these filenames, in orde
 -   `HISTORY.txt`
 -   `HISTORY`
 
-Searching starts in the same directory as `poxy.toml`, and continues up through parent directories until a match is found.
+The case of the names does not matter. The search starts in the directory of `poxy.toml` and continues through the
+parent directories. It stops at the directory that contains `.git`. Files larger than 2 MB are skipped.
 
 The file is assumed to be plain-text and will be parsed as markdown. No other formats are supported.
 
@@ -370,6 +412,10 @@ The file is assumed to be plain-text and will be parsed as markdown. No other fo
 ## `code_blocks`
 
 A table of nested options for improving how `<code>` blocks are rendered as HTML. See the specific entries below.
+
+#### ℹ&#xFE0F; Notes:
+
+The options `string_literals` and `numeric_literals` are deprecated and have no effect.
 
 <br><br> <!-- ====================================================================================================== -->
 
@@ -518,6 +564,26 @@ You do not need to add typenames from your own code or from the C++ standard lib
 
 <br><br> <!-- ====================================================================================================== -->
 
+## `community`
+
+Links to the chat, forum or mailing list of your project, to show as icons on the navbar.
+
+#### Schema:
+
+A single URI or an array of URIs.
+
+#### Example:
+
+```toml
+community = [ 'https://discord.gg/abcdef', 'https://matrix.to/#/#project:example.com' ]
+```
+
+#### ℹ&#xFE0F; Notes:
+
+Discord, Matrix and Slack links have the logo of the service. Other links have a speech bubble.
+
+<br><br> <!-- ====================================================================================================== -->
+
 ## `cpp`
 
 Specifies the minimum C++ version your project targets. Effects:
@@ -623,6 +689,13 @@ patterns        = [ '*.h' , '*.cpp' ]
 
 <br><br> <!-- ====================================================================================================== -->
 
+## `examples.ignore`
+
+Directories and files to remove from `examples.paths` and `examples.recursive_paths`.
+Works in the same way as [`sources.ignore`].
+
+<br><br> <!-- ====================================================================================================== -->
+
 ## `excluded_symbols`
 
 One or more symbols to exclude from the doxygen output.
@@ -680,6 +753,10 @@ Path to the icon file to use as the HTML site's favicon.
 
 A `string`.
 
+#### Default:
+
+`favicon.ico` in the directory of `poxy.toml`, if that file exists.
+
 #### Example:
 
 ```toml
@@ -712,7 +789,7 @@ generate_tagfile = true
 
 #### Related Doxygen options:
 
-[GENERATE_TAGFILE]
+[GENERATE_TAGFILE][doxygen_generate_tagfile]
 
 <br><br> <!-- ====================================================================================================== -->
 
@@ -724,12 +801,12 @@ Specifies the GitHub or GitLab repository the project relates to. Effects:
 
 -   Adds a repository link to the navbar
 -   Adds repository and "Report an issue" links to the page footer
--   Adds a "Releases" badge under the main page's banner (if [`private_repo`] is `false`)
+-   Adds a "Releases" badge under the main page's banner (GitHub only, if [`private_repo`] is `false`)
 -   Linkifies issues (`#999`), users (`@person`) and pull requests (`!person`) in the changelog page when [`changelog`] is used
 
 #### Schema:
 
-A `user/repository` string.
+A `user/repository` string. `gitlab` also accepts projects in subgroups, e.g. `group/subgroup/project`.
 
 #### Example:
 
@@ -741,6 +818,9 @@ github = 'marzer/tomlplusplus'
 
 Specify one or the other; do not specify both. If your project has a repository on both, specify only the one that is the main
 developer tree (i.e. not merely a mirror).
+
+The "Releases" badge is an image from shields.io, so the browser of the reader sends a request to that server.
+Set [`private_repo`] to `true` to remove the badge.
 
 <br><br> <!-- ====================================================================================================== -->
 
@@ -758,7 +838,7 @@ A single `string`.
 html_header = '''
     <script> console.log("this is going to be ugly!"); </script>
     <style> div { background-color: red; } </style>
-''''
+'''
 ```
 
 #### ℹ&#xFE0F; Notes:
@@ -774,7 +854,7 @@ already have their own configuration options:
 
 #### Related m.css options:
 
-[HTML_HEADER]
+[HTML_HEADER][mcss_html_header]
 
 <br><br> <!-- ====================================================================================================== -->
 
@@ -808,6 +888,13 @@ paths           = '../images'
 #### Related Doxygen options:
 
 [IMAGE_PATH]
+
+<br><br> <!-- ====================================================================================================== -->
+
+## `images.ignore`
+
+Directories and files to remove from `images.paths` and `images.recursive_paths`.
+Works in the same way as [`sources.ignore`].
 
 <br><br> <!-- ====================================================================================================== -->
 
@@ -855,7 +942,7 @@ actually from `strings.h`:
 
 ## `inline_namespaces`
 
-Tells Doxygen which namespaces are `inline namespaces`, since older versions of Doxygen would lose this information.
+Namespaces to document as inline namespaces, even if their declarations do not have the `inline` keyword.
 
 #### Schema:
 
@@ -869,7 +956,8 @@ inline_namespaces = [ 'toml::literals' ]
 
 #### ℹ&#xFE0F; Notes:
 
-This property is unnecessary if you're using Doxygen 1.8.19 or later.
+Poxy detects namespaces with the `inline` keyword. Use this option for a namespace that is made inline in a different
+way, e.g. with a `using namespace` directive.
 
 <br><br> <!-- ====================================================================================================== -->
 
@@ -878,10 +966,10 @@ This property is unnecessary if you're using Doxygen 1.8.19 or later.
 Specifies that the documentation generated from this config file is 'internal'. Effects:
 
 -   `true`:
-    -   Sets Doxygen's [INTERNAL_DOCS] to `YES`
+    -   Sets Doxygen's [INTERNAL_DOCS][doxygen_internal_docs] to `YES`
     -   Adds `private` and `internal` to Doxygen's [ENABLED_SECTIONS]
 -   `false`:
-    -   Sets Doxygen's [INTERNAL_DOCS] to `NO`
+    -   Sets Doxygen's [INTERNAL_DOCS][doxygen_internal_docs] to `NO`
     -   Adds `public` and `external` to Doxygen's [ENABLED_SECTIONS]
 
 #### Schema:
@@ -901,7 +989,7 @@ internal_docs = false
 #### Related Doxygen options:
 
 [ENABLED_SECTIONS]  
-[INTERNAL_DOCS]
+[INTERNAL_DOCS][doxygen_internal_docs]
 
 <br><br> <!-- ====================================================================================================== -->
 
@@ -939,7 +1027,7 @@ Specifies the license used by the project. Effects:
 
 #### Schema:
 
-An `[ SDPX, uri ]` pair.
+An `[ SPDX, uri ]` pair.
 `uri` can be local or a fully-qualified external link.
 
 #### Example:
@@ -947,6 +1035,11 @@ An `[ SDPX, uri ]` pair.
 ```toml
 license = [ 'MIT', 'https://github.com/marzer/tomlplusplus/blob/master/LICENSE' ]
 ```
+
+#### ℹ&#xFE0F; Notes:
+
+There are badges for the MIT, Apache 2.0, BSD 2-Clause, BSD 3-Clause, GPL and LGPL licenses. Add one for a different
+license with [`badges`].
 
 <br><br> <!-- ====================================================================================================== -->
 
@@ -973,8 +1066,10 @@ lightbox = false
 #### ℹ&#xFE0F; Notes:
 
 Each eligible image is wrapped in a link to itself, so with javascript disabled a click still opens the
-image, and middle-click still opens it in a new tab. Images that are already links are left alone, as are
-SVGs, which poxy injects into the document instead.
+image, and middle-click still opens it in a new tab.
+
+Images that are already links do not get a lightbox. Local SVGs of up to 16 kB do not get one either, because poxy
+inserts them into the page as `<svg>` elements.
 
 The overlay's caption is the image's `figcaption` where it has one, and its alt text otherwise. Doxygen
 gives a captioned image `alt="Image"`, so on an ordinary page the caption is what you wrote after the
@@ -1021,21 +1116,28 @@ A table containing `macro` &rArr; `expansion` mappings.
 
 #### ℹ&#xFE0F; Notes:
 
+`defines` is the deprecated name of this option.
+
 In addition to the [C++ feature test macros], Poxy automatically defines many 'built-in' macros for you:
-| macro                      | expansion                            |
-| -------------------------- | ------------------------------------ |
-| `NDEBUG`                   | 1                                    |
-| `DOXYGEN`                  | 1                                    |
-| `__DOXYGEN__`              | 1                                    |
-| `__doxygen__`              | 1                                    |
-| `__POXY__`                 | 1                                    |
-| `__poxy__`                 | 1                                    |
-| `__has_builtin(...)`       | 0                                    |
-| `__has_feature(...)`       | 0                                    |
-| `__has_include(...)`       | 0                                    |
-| `__has_attribute(...)`     | 0                                    |
-| `__has_cpp_attribute(...)` | 999999                               |
-| `__cplusplus`              | the standard value per [`cpp`](#cpp) |
+
+| macro                             | expansion                            |
+| --------------------------------- | ------------------------------------ |
+| `NDEBUG`                          | 1                                    |
+| `DOXYGEN`                         | 1                                    |
+| `__DOXYGEN__`                     | 1                                    |
+| `__doxygen__`                     | 1                                    |
+| `__POXY__`                        | 1                                    |
+| `__poxy__`                        | 1                                    |
+| `__has_builtin(...)`              | 0                                    |
+| `__has_feature(...)`              | 0                                    |
+| `__has_include(...)`              | 0                                    |
+| `__has_attribute(...)`            | 0                                    |
+| `__has_cpp_attribute(...)`        | 999999                               |
+| `__cplusplus`                     | the standard value per [`cpp`](#cpp) |
+| `POXY_IGNORE(...)`                | nothing                              |
+| `POXY_IMPLEMENTATION_DETAIL(...)` | `/* ... */` in the generated HTML    |
+
+An entry in `[macros]` replaces the built-in macro of the same name.
 
 #### Related Doxygen options:
 
@@ -1080,7 +1182,8 @@ When setting this value to `true`, poxy will search for these filenames, in orde
 -   `INDEX.txt`
 -   `INDEX`
 
-Searching starts in the same directory as `poxy.toml`, and continues up through parent directories until a match is found.
+The case of the names does not matter. The search starts in the directory of `poxy.toml` and continues through the
+parent directories. It stops at the directory that contains `.git`. Files larger than 2 MB are skipped.
 
 The file is assumed to be plain-text and will be parsed as markdown. No other formats are supported.
 
@@ -1134,30 +1237,35 @@ Specifies what appears on the navbar of each HTML page.
 #### Schema:
 
 A single `string` or list of `strings`:
+
 | Value             | Links to                                                       |
 | ----------------- | -------------------------------------------------------------- |
 | `all`             | Expands to _all_ the other values, except `blog`.              |
 | `blog`            | Blog index page. Needs [`blog.navbar`] to be `false`.          |
 | `classes`         | `class`/`struct`/`union` index page                            |
+| `community`       | Chat and forum links (per [`community`]).                      |
 | `concepts`        | `concept` index page (C++20 Concepts)                          |
 | `default`         | Expands to the default set of values.                          |
 | `files`           | File hierarchy index page (per Doxygen's `@file` command)      |
 | `github`          | Alias of `repo` if config option [`github`] was specified.     |
 | `gitlab`          | Alias of `repo` if config option [`gitlab`] was specified.     |
 | `groups`          | Group index page (per Doxygen's `@addgroup`, `@ingroup`, etc.) |
+| `macros`          | Index page of all `#defines`                                   |
 | `modules`         | Alias of `groups`                                              |
 | `namespaces`      | `namespace` index page                                         |
 | `pages`           | Index of articles created using `@mainpage`, `@page`, etc.     |
 | `repo`            | Repository link (per [`github`], [`gitlab`], etc).             |
-| `sponsor`         | Repository link (per [`sponsor`]).                             |
-| `twitter`         | Repository link (per [`twitter`]).                             |
+| `sponsor`         | Sponsorship link (per [`sponsor`]).                            |
+| `theme`           | Button that switches between the light and dark themes.        |
+| `twitter`         | Twitter profile link (per [`twitter`]).                        |
+| `<page>`          | A page, by id or file name, e.g. `my_page` or `my_page.html`.  |
 | `<a href=""></a>` | Custom anchor tags can be added directly.                      |
 
 #### Default:
 
-`files`, `groups`, `namespaces`, `classes`, `concepts` **(since `v0.9.1`)**, `repo`, `theme`
+`files`, `macros`, `groups`, `namespaces`, `classes`, `concepts`, `repo`, `theme`
 
-#### Example
+#### Example:
 
 ```toml
 navbar = [ 'namespaces', 'classes' ]
@@ -1172,6 +1280,7 @@ navbar = [ 'namespaces', 'classes' ]
 -   **Since v0.9.1**: links to empty index pages are removed (e.g. specifying `concepts` for a project that does not contain any C++20 concepts is a no-op)
 -   **Since v0.13.0**: `twitter` is always added if a value is specified for [`twitter`].
 -   **Since v0.13.0**: `sponsor` is always added if a value is specified for [`sponsor`].
+-   **Since v1.0.0**: `community` is always added if a value is specified for [`community`].
 
 #### Related m.css options:
 
@@ -1225,7 +1334,7 @@ height  = '40rem'
 -   Bundled `content` is copied verbatim into `html/<id>/` and is not post-processed by poxy, so a report keeps its own styling.
 -   `required = false` suits content produced by a separate build step (a coverage report, say): if it has not been generated, the page is skipped with a warning instead of failing the build, even under `--werror`.
 -   Each page also appears in the "Pages" index regardless of its `navbar` setting.
--   The entry's `id` is used for both the output filename (`<id>.html`) and the bundled content directory; non-identifier characters in the key are replaced with underscores.
+-   The entry's `id` is used for both the output filename (`<id>.html`) and the bundled content directory. It is changed to lower case, characters that are not letters or digits become underscores, and an `id` that starts with a digit gets the prefix `page_`.
 
 <br><br> <!-- ====================================================================================================== -->
 
@@ -1384,10 +1493,36 @@ show_includes = true
 
 <br><br> <!-- ====================================================================================================== -->
 
+## `sidebar`
+
+Specifies whether HTML pages have a sidebar with links to the pages, modules, namespaces, classes and concepts of the project.
+
+#### Schema:
+
+A `boolean`.
+
+#### Default:
+
+`true`
+
+#### Example:
+
+```toml
+sidebar = false
+```
+
+#### ℹ&#xFE0F; Notes:
+
+On a narrow screen the sidebar is behind a menu button, and also has the links from the [`navbar`].
+
+The sidebar needs JavaScript. Has no effect if [`theme`] is `custom`.
+
+<br><br> <!-- ====================================================================================================== -->
+
 ## `site_url`
 
 The absolute URL your documentation is published at. Without it, everything needing a full link is
-skipped: the RSS feed, `sitemap.xml`, `<link rel="canonical">` and `og:url`.
+skipped: the RSS feed, `sitemap.xml`, `404.html`, `<link rel="canonical">` and `og:url`.
 
 #### Schema:
 
@@ -1485,7 +1620,7 @@ A single `string` or an array of `strings`.
 #### Default:
 
 -   `paths` and `recursive_paths`: No paths are specified by default.
--   `patterns`: `*.h`, `*.hh`, `*.hxx`, `*.hpp`, `*.h++`, `*.inc`, `*.markdown`, `*.md`, `*.dox`
+-   `patterns`: `*.h`, `*.hh`, `*.hxx`, `*.hpp`, `*.h++`, `*.ixx`, `*.inc`, `*.markdown`, `*.md`, `*.dox`
 
 #### Example:
 
@@ -1504,6 +1639,32 @@ patterns        = [ '*.h' , '*.dox' ]
 
 <br><br> <!-- ====================================================================================================== -->
 
+## `sources.ignore`
+
+Directories and files to remove from `sources.paths` and `sources.recursive_paths`, including the subdirectories of
+the latter.
+
+#### Schema:
+
+A single `regex` or an array of `regexes`.
+
+#### Example:
+
+```toml
+[sources]
+recursive_paths = [ '../include' ]
+ignore          = '/(impl|third_party)(/|$)'
+```
+
+#### ℹ&#xFE0F; Notes:
+
+A regex can match any part of the path. The path is relative to the directory of `poxy.toml` and has `/` as the
+separator, e.g. `../include/impl`.
+
+The files in a directory that is not removed are not checked. Use [`sources.patterns`] or [`excluded_symbols`] for those.
+
+<br><br> <!-- ====================================================================================================== -->
+
 ## `sources.strip_paths`
 
 Specifies path prefixes to strip from file paths emitted in documentation.
@@ -1511,6 +1672,11 @@ Specifies path prefixes to strip from file paths emitted in documentation.
 #### Schema:
 
 A single `string` or an array of `strings`.
+
+#### Default:
+
+The directories in `sources.paths` and `sources.recursive_paths` are stripped from `#include` directives. Other paths do
+not change. The default does not apply if you set this option, even to `[]`.
 
 #### Example:
 
@@ -1600,23 +1766,36 @@ Specifies additional tagfiles for Doxygen to use during documentation generation
 
 #### Schema:
 
-A table of `tagfile` &rArr; `base_uri` mappings. `tagfile` can be local or a fully-qualified external link
-to a web resource (in which case it is downloaded and cached locally).
+A table of `tagfile` &rArr; `base_uri` mappings. `tagfile` can be:
+
+-   a local path
+-   an `http` or `https` URL
+-   a file in a GitHub repository: `github://owner/repo/path/to/file@ref`
+-   a file of a GitHub release: `github://owner/repo/file@release` for the latest one, or `@release:<tag>`
+
+Downloaded files are cached until the end of the week.
 
 #### Example:
 
 ```toml
 [tagfiles]
 'https://marzer.github.io/tomlplusplus/tomlplusplus.tagfile.xml' = 'https://marzer.github.io/tomlplusplus/'
+'github://marzer/tomlplusplus/tomlplusplus.tagfile.xml' = ''
 ```
 
 #### ℹ&#xFE0F; Notes:
 
 You don't need to apply the C++ standard library tagfile from cppreference.com; Poxy automatically does this for you.
 
+The `github://` form also works for private repositories. The token is the value of `GH_TOKEN` or `GITHUB_TOKEN`, or
+the output of `gh auth token`.
+
+`@ref` is a branch, tag or commit. The default is the branch that GitHub Pages is deployed from. If `base_uri` is an
+empty string, poxy uses the GitHub Pages URL of the repository.
+
 #### Related Doxygen options:
 
-[TAGFILES]
+[TAGFILES][doxygen_tagfiles]
 
 <br><br> <!-- ====================================================================================================== -->
 
@@ -1628,8 +1807,10 @@ Specifies the default visual theme to use in the generated HTML pages.
 
 A `string`. May be one of the following values:
 
+-   `auto`: the light or dark setting of the reader's system
 -   `light`
 -   `dark`
+-   `custom`: no theme. Provide one with [`stylesheets`].
 
 #### Default:
 
@@ -1642,6 +1823,8 @@ theme = 'light'
 ```
 
 #### ℹ&#xFE0F; Notes:
+
+With `auto`, a browser that has JavaScript disabled gets the dark theme.
 
 **Since v0.7.0:** this option only controls the _default_ theme to use, with there being a navbar button for users to switch
 between light and dark as they please.
@@ -1676,7 +1859,7 @@ A table of nested options relating to the handling of warnings. See the specific
 
 ## `warnings.enabled`
 
-Controls the emission of all warnings.
+Whether warnings are shown. `false` turns off all of them, including those from poxy itself.
 
 #### Schema:
 
@@ -1695,7 +1878,7 @@ enabled = true
 
 #### Related Doxygen options:
 
-[WARNINGS]
+[WARNINGS][doxygen_warnings]
 
 <br><br> <!-- ====================================================================================================== -->
 
@@ -1723,6 +1906,8 @@ treat_as_errors = true
 You can also enable this on the command-line using `--werror`.
 The command-line option always takes precedence over config files.
 
+With `--git-tags`, the value in the config of the default branch applies to all versions.
+
 #### Related Doxygen options:
 
 [WARN_AS_ERROR]
@@ -1739,7 +1924,7 @@ A `boolean`.
 
 #### Default:
 
-`true`
+`false`
 
 #### Example:
 
@@ -1755,6 +1940,7 @@ undocumented = false
 <!-- =============================================================================================================== -->
 
 [c++ feature test macros]: https://en.cppreference.com/w/cpp/feature_test
+[`accent`]: #accent
 [`aliases`]: #aliases
 [`author`]: #author
 [`autolinks`]: #autolinks
@@ -1776,10 +1962,12 @@ undocumented = false
 [`code_blocks.namespaces`]: #code_blocksnamespaces
 [`code_blocks.types`]: #code_blockstypes
 [`code_blocks`]: #code_blocks
+[`community`]: #community
 [`cpp`]: #cpp
 [`defines`]: #macros
 [`description`]: #description
 [`dot`]: #dot
+[`examples.ignore`]: #examplesignore
 [`examples.paths`]: #examplespaths
 [`examples.patterns`]: #examplespatterns
 [`examples.recursive_paths`]: #examplesrecursive_paths
@@ -1791,6 +1979,7 @@ undocumented = false
 [`github`]: #github
 [`gitlab`]: #gitlab
 [`html_header`]: #html_header
+[`images.ignore`]: #imagesignore
 [`images.paths`]: #imagespaths
 [`images.recursive_paths`]: #imagesrecursive_paths
 [`images`]: #images
@@ -1810,9 +1999,11 @@ undocumented = false
 [`robots`]: #robots
 [`scripts`]: #scripts
 [`show_includes`]: #show_includes
+[`sidebar`]: #sidebar
 [`site_url`]: #site_url
 [`sitemap`]: #sitemap
 [`sources.extract_all`]: #sourcesextract_all
+[`sources.ignore`]: #sourcesignore
 [`sources.paths`]: #sourcespaths
 [`sources.patterns`]: #sourcespatterns
 [`sources.recursive_paths`]: #sourcesrecursive_paths
@@ -1828,6 +2019,7 @@ undocumented = false
 [`warnings.enabled`]: #warningsenabled
 [`warnings.treat_as_errors`]: #warningstreat_as_errors
 [`warnings.undocumented`]: #warningsundocumented
+[accent]: #accent
 [aliases]: #aliases
 [author]: #author
 [autolinks]: #autolinks
@@ -1849,10 +2041,12 @@ undocumented = false
 [code_blocks.namespaces]: #code_blocksnamespaces
 [code_blocks.types]: #code_blockstypes
 [code_blocks]: #code_blocks
+[community]: #community
 [cpp]: #cpp
 [defines]: #macros
 [description]: #description
 [dot]: #dot
+[examples.ignore]: #examplesignore
 [examples.paths]: #examplespaths
 [examples.patterns]: #examplespatterns
 [examples.recursive_paths]: #examplesrecursive_paths
@@ -1865,6 +2059,7 @@ undocumented = false
 [github]: #github
 [gitlab]: #gitlab
 [html_header]: #html_header
+[images.ignore]: #imagesignore
 [images.paths]: #imagespaths
 [images.recursive_paths]: #imagesrecursive_paths
 [images]: #images
@@ -1886,9 +2081,11 @@ undocumented = false
 [robots]: #robots
 [scripts]: #scripts
 [show_includes]: #show_includes
+[sidebar]: #sidebar
 [site_url]: #site_url
 [sitemap]: #sitemap
 [sources.extract_all]: #sourcesextract_all
+[sources.ignore]: #sourcesignore
 [sources.paths]: #sourcespaths
 [sources.patterns]: #sourcespatterns
 [sources.recursive_paths]: #sourcesrecursive_paths
@@ -1904,20 +2101,19 @@ undocumented = false
 [warnings.enabled]: #warningsenabled
 [warnings.treat_as_errors]: #warningstreat_as_errors
 [warnings.undocumented]: #warningsundocumented
-[aliases]: https://www.doxygen.nl/manual/config.html#cfg_aliases
+[doxygen_aliases]: https://www.doxygen.nl/manual/config.html#cfg_aliases
 [enabled_sections]: https://www.doxygen.nl/manual/config.html#cfg_enabled_sections
 [example_path]: https://www.doxygen.nl/manual/config.html#cfg_example_path
 [example_patterns]: https://www.doxygen.nl/manual/config.html#cfg_example_patterns
 [example_recursive]: https://www.doxygen.nl/manual/config.html#cfg_example_recursive
 [extract_all]: https://www.doxygen.nl/manual/config.html#cfg_extract_all
 [file_patterns]: https://www.doxygen.nl/manual/config.html#cfg_file_patterns
-[generate_tagfile]: https://www.doxygen.nl/manual/config.html#cfg_generate_tagfile
+[doxygen_generate_tagfile]: https://www.doxygen.nl/manual/config.html#cfg_generate_tagfile
 [html_extra_files]: https://www.doxygen.nl/manual/config.html#cfg_html_extra_files
 [html_extra_stylesheet]: https://www.doxygen.nl/manual/config.html#cfg_html_extra_stylesheet
 [image_path]: https://www.doxygen.nl/manual/config.html#cfg_image_path
-[image_path]: https://www.doxygen.nl/manual/config.html#cfg_image_path
 [input]: https://www.doxygen.nl/manual/config.html#cfg_input
-[internal_docs]: https://www.doxygen.nl/manual/config.html#cfg_internal_docs
+[doxygen_internal_docs]: https://www.doxygen.nl/manual/config.html#cfg_internal_docs
 [predefined]: https://www.doxygen.nl/manual/config.html#cfg_predefined
 [project_brief]: https://www.doxygen.nl/manual/config.html#cfg_project_brief
 [project_logo]: https://www.doxygen.nl/manual/config.html#cfg_project_logo
@@ -1925,10 +2121,11 @@ undocumented = false
 [recursive]: https://www.doxygen.nl/manual/config.html#cfg_recursive
 [strip_from_inc_path]: https://www.doxygen.nl/manual/config.html#cfg_strip_from_inc_path
 [strip_from_path]: https://www.doxygen.nl/manual/config.html#cfg_strip_from_path
-[tagfiles]: https://www.doxygen.nl/manual/config.html#cfg_tagfiles
+[doxygen_tagfiles]: https://www.doxygen.nl/manual/config.html#cfg_tagfiles
 [warn_as_error]: https://www.doxygen.nl/manual/config.html#cfg_warn_as_error
 [warn_if_undocumented]: https://www.doxygen.nl/manual/config.html#cfg_warn_if_undocumented
-[warnings]: https://www.doxygen.nl/manual/config.html#cfg_warnings
+[doxygen_warnings]: https://www.doxygen.nl/manual/config.html#cfg_warnings
+[mcss_html_header]: https://mcss.mosra.cz/documentation/doxygen/#configuration
 [m_favicon]: https://mcss.mosra.cz/documentation/doxygen/#configuration
 [m_links_navbar1]: https://mcss.mosra.cz/documentation/doxygen/#navbar-links
 [m_links_navbar2]: https://mcss.mosra.cz/documentation/doxygen/#navbar-links

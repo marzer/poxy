@@ -3,9 +3,7 @@
 	<compounddef id="namespaceouter_1_1middle" kind="namespace" language="C++">
 		<compoundname>outer::middle</compoundname>
 		<briefdescription>
-			<para>
-				<ns0:span xmlns:ns0="http://mcss.mosra.cz/doxygen/"/>
-			</para>
+			<para><ns0:span xmlns:ns0="http://mcss.mosra.cz/doxygen/"/></para>
 		</briefdescription>
 		<detaileddescription></detaileddescription>
 		<location file="src/code.h" line="34" column="1"/>

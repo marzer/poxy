@@ -5,6 +5,7 @@
 # SPDX-License-Identifier: MIT
 
 import datetime
+import re
 
 from schema import And, Optional, Or, Schema, SchemaError, Use
 
@@ -21,18 +22,7 @@ py2toml = {
 }
 
 
-def FixedArrayOf(typ, length, name=''):
-    global py2toml
-    # schema's And/Or/Use accept heterogeneous args by design but their type hints model this poorly
-    return And(
-        [typ],  # pyright: ignore[reportArgumentType]
-        lambda v: len(v) == length,
-        error=rf'{name + ": " if name else ""}expected array of {length} {py2toml[typ]}{"s" if length != 1 else ""}',
-    )
-
-
 def ValueOrArray(typ, name='', length=None):
-    global py2toml
     inner = None
     # schema's And/Or/Use accept heterogeneous args by design but their type hints model this poorly
     if length is None:
@@ -52,7 +42,6 @@ def ValueOrArray(typ, name='', length=None):
 
 
 def Stripped(typ, allow_empty=True, name=''):
-    global py2toml
     # schema's And/Or/Use accept heterogeneous args by design but their type hints model this poorly
     return And(
         And(
@@ -66,31 +55,20 @@ def Stripped(typ, allow_empty=True, name=''):
     )
 
 
-context_stack = list()
+def OneOf(*options):
+    """Accepts a value that has one of some types, or that is equal to one of some values."""
+    names = [py2toml[o] if isinstance(o, type) else repr(o) for o in options]
+    return Or(*options, error=rf'expected {", ".join(names[:-1])} or {names[-1]}')
 
 
-class SchemaContext:
-    def __init__(self, val: str):
-        self.__val = str(val) if val is not None else None
-
-    def __enter__(self):
-        global context_stack
-        if self.__val:
-            context_stack.append(self.__val)
-        return self
-
-    def __exit__(self, exc_type, exc_value, exc_traceback):
-        if self.__val and exc_type is None:
-            global context_stack
-            context_stack.pop()
-
-
-def current_schema_context() -> str:
-    global context_stack
-    ctx = ''
-    for val in context_stack:
-        ctx += rf'{val}: '
-    return ctx
+def validate_config(schema: Schema, config: dict) -> dict:
+    """Validates a config. The error has the full name of the option."""
+    try:
+        return schema.validate(config)
+    except SchemaError as err:
+        option = '.'.join(re.findall(r"^Key '(.+)' error:$", '\n'.join(map(str, err.autos)), flags=re.M))
+        message = [m for m in (*err.autos, *err.errors) if m][-1]
+        raise SchemaError(rf'{option}: {message}') from None
 
 
 __all__ = [
@@ -99,10 +77,9 @@ __all__ = [
     'Or',
     'Schema',
     'Use',
-    'FixedArrayOf',
     'ValueOrArray',
     'Stripped',
-    'SchemaContext',
-    'current_schema_context',
+    'OneOf',
+    'validate_config',
     'SchemaError',
 ]

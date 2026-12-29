@@ -7,23 +7,25 @@
     <class kind="struct">test::struct_1</class>
     <class kind="struct">test::struct_1::nested_struct</class>
     <class kind="class">test::template_class_1</class>
+    <class kind="class">test::template_class_2</class>
     <namespace>test</namespace>
     <namespace>test::empty</namespace>
     <namespace>test::nested</namespace>
     <concept>test::concept_1</concept>
+    <concept>test::concept_3</concept>
     <concept>test::nested::concept_2</concept>
     <member kind="define">
       <type>#define</type>
       <name>KEK</name>
       <anchorfile>code_8h.html</anchorfile>
-      <anchor>poxyhash0</anchor>
+      <anchor>KEK</anchor>
       <arglist/>
     </member>
     <member kind="define">
       <type>#define</type>
       <name>KEK_IN_GROUP</name>
       <anchorfile>group__group.html</anchorfile>
-      <anchor>gpoxyhash1</anchor>
+      <anchor>KEK_IN_GROUP</anchor>
       <arglist/>
     </member>
   </compound>
@@ -38,84 +40,84 @@
       <type>int</type>
       <name>public_typedef</name>
       <anchorfile>classtest_1_1class__1.html</anchorfile>
-      <anchor>poxyhash2</anchor>
+      <anchor>public_typedef</anchor>
       <arglist/>
     </member>
     <member kind="function">
       <type>bool</type>
       <name>public_function</name>
       <anchorfile>classtest_1_1class__1.html</anchorfile>
-      <anchor>poxyhash3</anchor>
+      <anchor>public_function</anchor>
       <arglist>()</arglist>
     </member>
     <member kind="function" static="yes">
       <type>static constexpr struct_1</type>
       <name>public_static_function</name>
       <anchorfile>classtest_1_1class__1.html</anchorfile>
-      <anchor>poxyhash4</anchor>
+      <anchor>public_static_function</anchor>
       <arglist>()</arglist>
     </member>
     <member kind="variable">
       <type>bool</type>
       <name>public_variable</name>
       <anchorfile>classtest_1_1class__1.html</anchorfile>
-      <anchor>poxyhash5</anchor>
+      <anchor>public_variable</anchor>
       <arglist/>
     </member>
     <member kind="variable" static="yes">
       <type>static constexpr std::byte</type>
       <name>public_static_variable</name>
       <anchorfile>classtest_1_1class__1.html</anchorfile>
-      <anchor>poxyhash6</anchor>
+      <anchor>public_static_variable</anchor>
       <arglist/>
     </member>
     <member kind="typedef" protection="protected">
       <type>int</type>
       <name>protected_typedef</name>
       <anchorfile>classtest_1_1class__1.html</anchorfile>
-      <anchor>poxyhash7</anchor>
+      <anchor>protected_typedef</anchor>
       <arglist/>
     </member>
     <member kind="function" protection="protected">
       <type>bool</type>
       <name>protected_function</name>
       <anchorfile>classtest_1_1class__1.html</anchorfile>
-      <anchor>poxyhash8</anchor>
+      <anchor>protected_function</anchor>
       <arglist>()</arglist>
     </member>
     <member kind="function" protection="protected" static="yes">
       <type>static constexpr bool</type>
       <name>protected_static_function</name>
       <anchorfile>classtest_1_1class__1.html</anchorfile>
-      <anchor>poxyhash9</anchor>
+      <anchor>protected_static_function</anchor>
       <arglist>()</arglist>
     </member>
     <member kind="variable" protection="protected">
       <type>bool</type>
       <name>protected_variable</name>
       <anchorfile>classtest_1_1class__1.html</anchorfile>
-      <anchor>poxyhash10</anchor>
+      <anchor>protected_variable</anchor>
       <arglist/>
     </member>
     <member kind="variable" protection="protected" static="yes">
       <type>static constexpr bool</type>
       <name>protected_static_variable</name>
       <anchorfile>classtest_1_1class__1.html</anchorfile>
-      <anchor>poxyhash11</anchor>
+      <anchor>protected_static_variable</anchor>
       <arglist/>
     </member>
     <member kind="friend" protection="private">
       <type>friend void</type>
       <name>a_friend_function</name>
       <anchorfile>classtest_1_1class__1.html</anchorfile>
-      <anchor>poxyhash12</anchor>
+      <anchor>a_friend_function</anchor>
       <arglist>()</arglist>
     </member>
     <member kind="friend">
       <type>friend void</type>
       <name>another_friend_function</name>
       <anchorfile>classtest_1_1class__1.html</anchorfile>
-      <anchor>poxyhash13</anchor>
+      <anchor>another_friend_function</anchor>
       <arglist>()</arglist>
     </member>
   </compound>
@@ -131,17 +133,17 @@
       <type/>
       <name>nested_enum</name>
       <anchorfile>structtest_1_1struct__1.html</anchorfile>
-      <anchor>poxyhash14</anchor>
+      <anchor>nested_enum</anchor>
       <arglist/>
-      <enumvalue file="structtest_1_1struct__1.html" anchor="poxyhash15">val_0</enumvalue>
-      <enumvalue file="structtest_1_1struct__1.html" anchor="poxyhash16">val_1</enumvalue>
-      <enumvalue file="structtest_1_1struct__1.html" anchor="poxyhash17">val_2</enumvalue>
+      <enumvalue file="structtest_1_1struct__1.html" anchor="nested_enum-val_0">val_0</enumvalue>
+      <enumvalue file="structtest_1_1struct__1.html" anchor="nested_enum-val-1">val_1</enumvalue>
+      <enumvalue file="structtest_1_1struct__1.html" anchor="nested_enum-val_2">val_2</enumvalue>
     </member>
     <member kind="variable" static="yes">
       <type>static constexpr bool</type>
       <name>static_variable</name>
       <anchorfile>structtest_1_1struct__1.html</anchorfile>
-      <anchor>poxyhash18</anchor>
+      <anchor>static_variable</anchor>
       <arglist/>
     </member>
   </compound>
@@ -150,9 +152,25 @@
     <filename>classtest_1_1template__class__1.html</filename>
     <templarg>typename T</templarg>
   </compound>
+  <compound kind="class">
+    <name>test::template_class_2</name>
+    <filename>classtest_1_1template__class__2.html</filename>
+    <templarg>concept_1 T</templarg>
+    <member kind="function">
+      <type>void</type>
+      <name>do_the_thing</name>
+      <anchorfile>classtest_1_1template__class__2.html</anchorfile>
+      <anchor>do_the_thing</anchor>
+      <arglist>(const concept_3 auto &amp;value) const</arglist>
+    </member>
+  </compound>
   <compound kind="concept">
     <name>test::concept_1</name>
     <filename>concepttest_1_1concept__1.html</filename>
+  </compound>
+  <compound kind="concept">
+    <name>test::concept_3</name>
+    <filename>concepttest_1_1concept__3.html</filename>
   </compound>
   <compound kind="concept">
     <name>test::nested::concept_2</name>
@@ -166,103 +184,105 @@
     <class kind="class">test::class_1</class>
     <class kind="struct">test::struct_1</class>
     <class kind="class">test::template_class_1</class>
+    <class kind="class">test::template_class_2</class>
     <concept>test::concept_1</concept>
+    <concept>test::concept_3</concept>
     <member kind="typedef">
       <type>int</type>
       <name>a_shit_typedef</name>
       <anchorfile>namespacetest.html</anchorfile>
-      <anchor>poxyhash19</anchor>
+      <anchor>a_shit_typedef</anchor>
       <arglist/>
     </member>
     <member kind="typedef">
       <type>int</type>
       <name>a_typedef</name>
       <anchorfile>namespacetest.html</anchorfile>
-      <anchor>poxyhash20</anchor>
+      <anchor>a_typedef</anchor>
       <arglist/>
     </member>
     <member kind="typedef">
       <type>T</type>
       <name>a_typedef_template</name>
       <anchorfile>namespacetest.html</anchorfile>
-      <anchor>poxyhash21</anchor>
+      <anchor>a_typedef_template</anchor>
       <arglist/>
     </member>
     <member kind="enumeration">
       <type/>
       <name>unscoped_enum</name>
       <anchorfile>namespacetest.html</anchorfile>
-      <anchor>poxyhash22</anchor>
+      <anchor>unscoped_enum</anchor>
       <arglist/>
     </member>
     <member kind="enumvalue">
       <name>LEGACY_ENUM_VAL_0</name>
       <anchorfile>namespacetest.html</anchorfile>
-      <anchor>poxyhash23</anchor>
+      <anchor>unscoped_enum-LEGACY_ENUM_VAL_0</anchor>
       <arglist/>
     </member>
     <member kind="enumvalue">
       <name>LEGACY_ENUM_VAL_1</name>
       <anchorfile>namespacetest.html</anchorfile>
-      <anchor>poxyhash24</anchor>
+      <anchor>unscoped_enum-LEGACY_ENUM_VAL-1</anchor>
       <arglist/>
     </member>
     <member kind="enumvalue">
       <name>LEGACY_ENUM_VAL_2</name>
       <anchorfile>namespacetest.html</anchorfile>
-      <anchor>poxyhash25</anchor>
+      <anchor>unscoped_enum-LEGACY_ENUM_VAL_2</anchor>
       <arglist/>
     </member>
     <member kind="enumeration">
       <type/>
       <name>scoped_enum</name>
       <anchorfile>namespacetest.html</anchorfile>
-      <anchor>poxyhash26</anchor>
+      <anchor>scoped_enum</anchor>
       <arglist/>
-      <enumvalue file="namespacetest.html" anchor="poxyhash27">val_0</enumvalue>
-      <enumvalue file="namespacetest.html" anchor="poxyhash28">val_1</enumvalue>
-      <enumvalue file="namespacetest.html" anchor="poxyhash29">val_2</enumvalue>
+      <enumvalue file="namespacetest.html" anchor="scoped_enum-val_0">val_0</enumvalue>
+      <enumvalue file="namespacetest.html" anchor="scoped_enum-val-1">val_1</enumvalue>
+      <enumvalue file="namespacetest.html" anchor="scoped_enum-val_2">val_2</enumvalue>
     </member>
     <member kind="function">
       <type>void</type>
       <name>a_friend_function</name>
       <anchorfile>namespacetest.html</anchorfile>
-      <anchor>poxyhash30</anchor>
+      <anchor>a_friend_function</anchor>
       <arglist>()</arglist>
     </member>
     <member kind="function">
       <type>std::uint8_t</type>
       <name>do_the_thing</name>
       <anchorfile>namespacetest.html</anchorfile>
-      <anchor>poxyhash31</anchor>
+      <anchor>do_the_thing</anchor>
       <arglist>()</arglist>
     </member>
     <member kind="function">
       <type>constexpr T</type>
       <name>do_the_other_thing</name>
       <anchorfile>namespacetest.html</anchorfile>
-      <anchor>poxyhash32</anchor>
+      <anchor>do_the_other_thing</anchor>
       <arglist>(U u) noexcept</arglist>
     </member>
     <member kind="function">
       <type>auto</type>
       <name>do_the_thing_automatically</name>
       <anchorfile>namespacetest.html</anchorfile>
-      <anchor>poxyhash33</anchor>
+      <anchor>do_the_thing_automatically</anchor>
       <arglist>() -&gt; int</arglist>
     </member>
     <member kind="function">
       <type>auto</type>
       <name>a_function_with_a_deduced_return_type</name>
       <anchorfile>namespacetest.html</anchorfile>
-      <anchor>poxyhash34</anchor>
+      <anchor>a_function_with_a_deduced_return_type</anchor>
       <arglist>()</arglist>
     </member>
     <member kind="variable">
       <type>constexpr bool</type>
       <name>inline_variable</name>
       <anchorfile>namespacetest.html</anchorfile>
-      <anchor>poxyhash35</anchor>
+      <anchor>inline_variable</anchor>
       <arglist/>
     </member>
   </compound>
@@ -279,11 +299,12 @@
     <name>group</name>
     <title>A group.</title>
     <filename>group__group.html</filename>
+    <concept>test::concept_3</concept>
     <member kind="define">
       <type>#define</type>
       <name>KEK_IN_GROUP</name>
       <anchorfile>group__group.html</anchorfile>
-      <anchor>gpoxyhash1</anchor>
+      <anchor>KEK_IN_GROUP</anchor>
       <arglist/>
     </member>
   </compound>

@@ -1,19 +1,22 @@
 <!DOCTYPE html>
-<html lang="en"><head>
+<html class="poxy-theme-dark" lang="en"><head>
   <meta charset="utf-8"/>
   <title></title>
   <link href="favicon-dark.png" rel="icon" type="image/png"/>
   <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-  <meta content="#22272e" name="theme-color"/>
+  <meta content="#2f363e" name="theme-color"/>
   <link href="../../../src/poxy/css/poxy.css" referrerpolicy="no-referrer" rel="stylesheet"/>
   <script src="../../../src/poxy/js/poxy.js"></script>
+  <script defer="" src="../../../src/poxy/js/poxy-page.js"></script>
+  <script src="poxy/navigation.js"></script>
   <script>initialize_theme("dark");</script>
+  <script type="speculationrules">{"prefetch": [{"where": {"href_matches": "./*.html"}, "eagerness": "moderate"}]}</script>
   <meta content="telephone=no" name="format-detection"/>
   <meta content="Poxy v0.0.0" name="generator"/>
   <meta content="strict-origin-when-cross-origin" name="referrer"/>
 </head>
-<body>
-<header><nav id="navigation">
+<body><a class="poxy-skip-link" href="#poxy-content">Skip to content</a>
+<header><nav aria-label="Main" id="navigation">
   <div class="m-container">
     <div class="m-row">
       <a class="m-col-t-8 m-col-m-none m-left-m" href="index.html" id="m-navbar-brand"></a>
@@ -32,14 +35,14 @@
           <ol class="m-col-t-6 m-col-m-none" start="2">
             <li class="m-show-m"><a class="m-doc-search-icon" href="#search" onclick="return showSearch()" title="Search"><svg style="height: 0.9rem;" viewBox="0 0 16 16">
               <use href="#m-doc-search-icon-path"></use>
-            </svg></a></li>
+            </svg><span class="poxy-search-label">Search</span><kbd>Ctrl K</kbd></a></li>
           </ol>
         </div>
       </div>
     </div>
   </div>
-</nav></header>
-<main><article>
+</nav></header><nav aria-label="Site" hidden="" id="poxy-sidebar"></nav><script>install_sidebar();</script>
+<main id="poxy-content"><article>
   <div class="m-container m-container-inflatable">
     <div class="m-row">
       <div class="m-col-l-10 m-push-l-1">
@@ -67,12 +70,12 @@
   </div>
 </article></main>
 <div class="m-doc-search" id="search">
-  <a href="#!" onclick="return hideSearch()"></a>
+  <a aria-label="Close the search" href="#!" onclick="return hideSearch()"></a>
   <div class="m-container">
     <div class="m-row">
       <div class="m-col-m-8 m-push-m-2">
         <div class="m-doc-search-header m-text m-small">
-          <div><span class="m-label m-default">Tab</span> / <span class="m-label m-default">T</span> to search, <span class="m-label m-default">Esc</span> to close</div>
+          <div><kbd>Ctrl K</kbd> or <kbd>/</kbd> to search, <kbd>Esc</kbd> to close</div>
           <div id="search-symbolcount">…</div>
         </div>
         <div class="m-doc-search-content">
@@ -81,17 +84,10 @@
           </form>
           <noscript class="m-text m-danger m-text-center">Unlike everything else in the docs, the search functionality <em>requires</em> JavaScript.</noscript>
           <div class="m-text m-dim m-text-center" id="search-help">
-            <p class="m-noindent">Search for symbols, directories, files, pages or
-            modules. You can omit any prefix from the symbol or file path; adding a
-            <code>:</code> or <code>/</code> suffix lists all members of given symbol or
-            directory.</p>
-            <p class="m-noindent">Use <span class="m-label m-dim">↓</span>
-            / <span class="m-label m-dim">↑</span> to navigate through the list,
-            <span class="m-label m-dim">Enter</span> to go.
-            <span class="m-label m-dim">Tab</span> autocompletes common prefix, you can
-            copy a link to the result using <span class="m-label m-dim">⌘</span>
-            <span class="m-label m-dim">L</span> while <span class="m-label m-dim">⌘</span>
-            <span class="m-label m-dim">M</span> produces a Markdown link.</p>
+            <p class="m-noindent">Search for symbols, files, pages and modules. Prefixes are optional:
+            <code>bar</code> finds <code>foo::bar</code>. End with <code>:</code> or <code>/</code> to list the members of a symbol
+            or directory.</p>
+            <p class="m-noindent"><kbd>↑</kbd> <kbd>↓</kbd> select, <kbd>Enter</kbd> open, <kbd>Tab</kbd> complete</p>
           </div>
           <div class="m-text m-warning m-text-center" id="search-notfound">Sorry, nothing was found.</div>
           <ul id="search-results"></ul>
@@ -100,9 +96,8 @@
     </div>
   </div>
 </div>
-<script src="../../../src/poxy/mcss/documentation/search.js"></script><script>install_mcss_search_shim();</script>
-<script async="async" src="searchdata-v2.js"></script>
-<footer><nav>
+<script src="../../../src/poxy/mcss/documentation/search.js"></script>
+<footer><nav aria-label="Footer">
   <div class="m-container">
     <div class="m-row">
       <div class="m-col-l-10 m-push-l-1">

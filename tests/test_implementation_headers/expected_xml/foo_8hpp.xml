@@ -9,9 +9,10 @@
 		<location file="foo.hpp"/>
 		<innernamespace refid="namespacefoo">foo</innernamespace>
 		<sectiondef kind="define">
-			<memberdef kind="define" id="foo_8hpp_poxyhash0" prot="public" static="no">
+			<memberdef kind="define" id="foo_8hpp_1IMPL_ANSWER" prot="public" static="no">
 				<name>IMPL_ANSWER</name>
-				<initializer>42</initializer><briefdescription>
+				<initializer>42</initializer>
+				<briefdescription>
 					<para>The answer to life, the universe and everything. </para>
 				</briefdescription>
 				<detaileddescription></detaileddescription>
@@ -20,7 +21,7 @@
 			</memberdef>
 		</sectiondef>
 		<sectiondef kind="func">
-			<memberdef kind="function" id="namespacefoo_poxyhash1" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
+			<memberdef kind="function" id="namespacefoo_1make_widget" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
 				<type>widget</type>
 				<definition>widget foo::make_widget</definition>
 				<argsstring>()</argsstring>
@@ -33,7 +34,7 @@
 				<inbodydescription></inbodydescription>
 				<location file="foo.hpp" line="19" column="8" declfile="foo.hpp" declline="19" declcolumn="8"/>
 			</memberdef>
-			<memberdef kind="function" id="namespacefoo_poxyhash2" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
+			<memberdef kind="function" id="namespacefoo_1make_gadget" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
 				<type>gadget</type>
 				<definition>gadget foo::make_gadget</definition>
 				<argsstring>(widget const &amp;w)</argsstring>
@@ -46,9 +47,7 @@
 				<briefdescription></briefdescription>
 				<detaileddescription>
 					<para>Makes a gadget from a widget. <simplesect kind="see">
-							<para>
-								<ref refid="namespacefoo_poxyhash1" kindref="member">make_widget()</ref>, <ref refid="foo_8hpp_poxyhash0" kindref="member">IMPL_ANSWER</ref>
-							</para>
+							<para><ref refid="namespacefoo_1make_widget" kindref="member">make_widget()</ref>, <ref refid="foo_8hpp_1IMPL_ANSWER" kindref="member">IMPL_ANSWER</ref> </para>
 						</simplesect>
 					</para>
 				</detaileddescription>

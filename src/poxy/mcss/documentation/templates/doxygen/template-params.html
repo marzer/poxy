@@ -1,0 +1,10 @@
+{% macro template_params(templates, requires='') %}
+{% set j = joiner(', ') %}
+template&nbsp;&lt;<span class="m-doc-template-params{% if templates|length >= 3 %} m-doc-template-long{% endif %}">{% for t in templates %}{{ j() }}<span class="m-doc-template-param">{{ t.type }}{% if t.name %} {{ t.name }}{% endif %}{% if t.default %} = {{ t.default }}{% endif %}</span>{% endfor %}</span>&gt;{% if requires %}<div class="m-doc-requires">requires {{ requires }}</div>{% endif %}
+{%- endmacro %}
+
+{# The list of the class around a member. Unnamed parameters get a number, because the name of the class refers to them. #}
+{% macro parent_template_params(templates) %}
+{% set j = joiner(', ') %}
+template&nbsp;&lt;<span class="m-doc-template-params{% if templates|length >= 3 %} m-doc-template-long{% endif %}">{% for t in templates %}{{ j() }}<span class="m-doc-template-param">{{ t.type }} {% if t.name %}{{ t.name }}{% else %}_{{ loop.index }}{% endif %}</span>{% endfor %}</span>&gt;
+{%- endmacro %}

@@ -18,6 +18,33 @@ from ..project import Context
 from ..svg import SVG
 from ..utils import *
 from ..version import *
+from . import navigation
+
+# the browser fetches the page behind a link when the pointer rests on it
+_PREFETCH_RULES = r'{"prefetch": [{"where": {"href_matches": "./*.html"}, "eagerness": "moderate"}]}'
+
+_SEARCH_HELP = '''<p class="m-noindent">Search for symbols, files, pages and modules. Prefixes are optional:
+<code>bar</code> finds <code>foo::bar</code>. End with <code>:</code> or <code>/</code> to list the members of a symbol
+or directory.</p>
+<p class="m-noindent"><kbd>&uarr;</kbd> <kbd>&darr;</kbd> select, <kbd>Enter</kbd> open, <kbd>Tab</kbd> complete</p>
+'''
+
+
+_COMMUNITY_SITES = (
+    (r'discord', r'Discord', (r'discord.com', r'discord.gg')),
+    (r'matrix', r'Matrix', (r'element.io', r'matrix.to')),
+    (r'slack', r'Slack', (r'slack.com',)),
+)
+
+
+def identify_community(uri: str) -> tuple[str, str]:
+    """Returns the name of the icon, and the title of the link."""
+    match = re.match(r'\w+://(?:www\.)?([^/?#]+)', uri)
+    host = match[1].lower() if match else uri
+    for name, title, domains in _COMMUNITY_SITES:
+        if any(rf'.{host}'.endswith(rf'.{domain}') for domain in domains):
+            return (name, title)
+    return (r'community', host)
 
 
 def preprocess_mcss_config(context: Context):
@@ -36,52 +63,53 @@ def preprocess_mcss_config(context: Context):
         for script in context.scripts:
             assert script is not None
             html_header += f'<script src="{html.escape(str(script), quote=True)}"></script>\n'
+        for script in context.deferred_scripts:
+            html_header += f'<script defer src="{html.escape(script, quote=True)}"></script>\n'
         if context.theme != r'custom':
             assert context.theme is not None
+            if context.sidebar:
+                html_header += '<script src="poxy/navigation.js"></script>\n'
+            html_header += context.accent_style
             html_header += f'<script>initialize_theme("{context.theme}");</script>\n'
+            html_header += f'<script type="speculationrules">{_PREFETCH_RULES}</script>\n'
 
         # metadata
-        def add_meta_kvp(key_name, key, content):
+        def add_tag(key_name, key, content):
             nonlocal html_header
             key = html.escape(str(key), quote=True)
             content = html.escape(str(content), quote=True)
             html_header += f'<meta {key_name}="{key}" content="{content}">\n'
 
-        add_meta = lambda key, content: add_meta_kvp(r'name', key, content)
-        add_property = lambda key, content: add_meta_kvp(r'property', key, content)
-        add_itemprop = lambda key, content: add_meta_kvp(r'itemprop', key, content)
+        def add_meta(key, content):
+            add_tag(r'property' if key.startswith((r'og:', r'article:')) else r'name', key, content)
+
+        def add_default(key, content):
+            if key not in context.meta_tags:
+                add_meta(key, content)
+
         # metadata - project name
         if context.name:
-            if r'twitter:title' not in context.meta_tags:
-                add_meta(r'twitter:title', context.name)
-            add_property(r'og:title', context.name)
-            add_itemprop(r'name', context.name)
+            add_default(r'twitter:title', context.name)
+            add_default(r'og:title', context.name)
+            add_tag(r'itemprop', r'name', context.name)
         # metadata - project author
         if context.author:
-            if r'author' not in context.meta_tags:
-                add_meta(r'author', context.author)
-            add_property(r'article:author', context.author)
+            add_default(r'author', context.author)
+            add_default(r'article:author', context.author)
         # metadata - project description
         if context.description:
-            if r'description' not in context.meta_tags:
-                add_meta(r'description', context.description)
-            if r'twitter:description' not in context.meta_tags:
-                add_meta(r'twitter:description', context.description)
-            add_property(r'og:description', context.description)
-            add_itemprop(r'description', context.description)
+            add_default(r'description', context.description)
+            add_default(r'twitter:description', context.description)
+            add_default(r'og:description', context.description)
+            add_tag(r'itemprop', r'description', context.description)
         # metadata - robots
         if not context.robots:
-            if r'robots' not in context.meta_tags:
-                add_meta(r'robots', r'noindex, nofollow')
-            if r'googlebot' not in context.meta_tags:
-                add_meta(r'googlebot', r'noindex, nofollow')
+            add_default(r'robots', r'noindex, nofollow')
+            add_default(r'googlebot', r'noindex, nofollow')
         # metadata - misc
-        if r'format-detection' not in context.meta_tags:
-            add_meta(r'format-detection', r'telephone=no')
-        if r'generator' not in context.meta_tags:
-            add_meta(r'generator', rf'Poxy v{VERSION_STRING}')
-        if r'referrer' not in context.meta_tags:
-            add_meta(r'referrer', r'strict-origin-when-cross-origin')
+        add_default(r'format-detection', r'telephone=no')
+        add_default(r'generator', rf'Poxy v{VERSION_STRING}')
+        add_default(r'referrer', r'strict-origin-when-cross-origin')
         # metadata - additional user-specified tags
         for name, content in context.meta_tags.items():
             add_meta(name, content)
@@ -102,13 +130,14 @@ def preprocess_mcss_config(context: Context):
         conf(rf"DOXYFILE = {str(context.doxyfile_path)!r}")
         conf(r"STYLESHEETS = []")  # suppress the default behaviour
         conf(rf'HTML_HEADER = {html_header!r}')
-        if context.theme == r'dark':
-            conf(r"THEME_COLOR = '#22272e'")
+        conf(rf'SEARCH_HELP = {_SEARCH_HELP!r}')
+        if context.theme in (r'auto', r'dark'):
+            conf(r"THEME_COLOR = '#2f363e'")
         elif context.theme == r'light':
-            conf(r"THEME_COLOR = '#cb4b16'")
+            conf(r"THEME_COLOR = '#eaedf1'")
         if context.favicon:
             conf(rf"FAVICON = {str(context.favicon)!r}")
-        elif context.theme == r'dark':
+        elif context.theme in (r'auto', r'dark'):
             conf(rf"FAVICON = 'favicon-dark.png'")
         elif context.theme == r'light':
             conf(rf"FAVICON = 'favicon-light.png'")
@@ -154,22 +183,23 @@ def preprocess_mcss_config(context: Context):
                 if not found:
                     bar[i] = None
             bar = [b for b in bar if b is not None]
-            # handle theme, repo, sponsor, twitter, version
+            bar = [link for b in bar for link in (context.community_uris if b == r'community' else (b,))]
+
+            def icon_link(classes: str, icon: str, title: str, uri: str, id: str = r''):
+                id = id or classes.partition(r' ')[0]
+                svg = SVG(Path(paths.IMG, icon), logger=context.verbose_logger, root_id=rf'poxy-icon-{id}')
+                title = html.escape(title, quote=True)
+                uri = html.escape(uri, quote=True)
+                return (rf'<a title="{title}" target="_blank" href="{uri}" class="poxy-icon {classes}">{svg}</a>', [])
+
+            # handle theme, repo, community, sponsor, twitter, version
             for i in range(len(bar)):
                 bar[i] = bar[i].strip()
                 if bar[i] == r'repo':
-                    if not context.repo:
-                        bar[i] = None
-                        continue
-                    icon_path = Path(paths.IMG, context.repo.icon_filename)
-                    if icon_path.exists():
-                        svg = SVG(icon_path, logger=context.verbose_logger, root_id=r'poxy-icon-repo')
-                        bar[i] = (
-                            rf'<a title="View on {type(context.repo).__name__}" '
-                            + rf'target="_blank" href="{context.repo.uri}" '
-                            + rf'class="poxy-icon repo {context.repo.KEY}">{svg}</a>',
-                            [],
-                        )
+                    repo = context.repo
+                    if repo and Path(paths.IMG, repo.icon_filename).exists():
+                        title = rf'View on {type(repo).__name__}'
+                        bar[i] = icon_link(rf'repo {repo.KEY}', repo.icon_filename, title, repo.uri)
                     else:
                         bar[i] = None
                 elif bar[i] == r'theme':
@@ -185,29 +215,15 @@ def preprocess_mcss_config(context: Context):
                         [],
                     )
                 elif bar[i] == r'twitter':
-                    svg = SVG(
-                        Path(paths.IMG, r'poxy-icon-twitter.svg'),
-                        logger=context.verbose_logger,
-                        root_id=r'poxy-icon-twitter',
-                    )
-                    bar[i] = (
-                        rf'<a title="Twitter" '
-                        + rf'target="_blank" href="https://twitter.com/{context.twitter}" '
-                        + rf'class="poxy-icon twitter">{svg}</a>',
-                        [],
-                    )
+                    uri = rf'https://twitter.com/{context.twitter}'
+                    bar[i] = icon_link(r'twitter', r'poxy-icon-twitter.svg', r'Twitter', uri)
+                elif bar[i] in context.community_uris:
+                    name, title = identify_community(bar[i])
+                    id = rf'community-{context.community_uris.index(bar[i]) + 1}'
+                    bar[i] = icon_link(name, rf'poxy-icon-{name}.svg', title, bar[i], id=id)
                 elif bar[i] == r'sponsor':
-                    svg = SVG(
-                        Path(paths.IMG, r'poxy-icon-sponsor.svg'),
-                        logger=context.verbose_logger,
-                        root_id=r'poxy-icon-sponsor',
-                    )
-                    bar[i] = (
-                        rf'<a title="Become a sponsor" '
-                        + rf'target="_blank" href="{context.sponsorship_uri}" '
-                        + rf'class="poxy-icon sponsor">{svg}</a>',
-                        [],
-                    )
+                    uri = context.sponsorship_uri
+                    bar[i] = icon_link(r'sponsor', r'poxy-icon-sponsor.svg', r'Become a sponsor', uri)
                 elif bar[i] == r'version':
                     bar[i] = (rf'<span class="poxy-navbar-version-selector">FIXME</span>', [])
                 elif bar[i] in context.compounds:
@@ -221,6 +237,8 @@ def preprocess_mcss_config(context: Context):
                         bar[i] = (rf'<a href="{bar[i]}">{title}</a>', [])
                     else:
                         bar[i] = (rf'<a href="{bar[i]}">{bar[i]}</a>', [])
+                elif bar[i] != r'macros' and bar[i] not in NAVBAR_TO_KIND:
+                    raise Error(rf"navbar: '{bar[i]}' is not an index page, or the id of a page or symbol")
             bar = [b for b in bar if b is not None]
             # automatically overflow onto the second row
             split = min(max(int(len(bar) / 2) + len(bar) % 2, 2), len(bar))
@@ -239,31 +257,30 @@ def preprocess_mcss_config(context: Context):
                 conf(rf'LINKS_NAVBAR{i + 1} = []')
 
         # footer
-        conf(r"FINE_PRINT = r'''")
         footer = []
+
+        def add_link(href, text: str, attrs: str = r'target="_blank"'):
+            bullet = r'&bull; ' if footer else ''
+            footer.append(rf'{bullet}<a href="{html.escape(str(href), quote=True)}" {attrs}>{text}</a>')
+
         if context.repo:
-            footer.append(rf'<a href="{context.repo.uri}" target="_blank">{type(context.repo).__name__}</a>')
-            footer.append(rf'<a href="{context.repo.issues_uri}" target="_blank">Report an issue</a>')
+            add_link(context.repo.uri, type(context.repo).__name__)
+            add_link(context.repo.issues_uri, r'Report an issue')
         if context.sponsorship_uri:
-            footer.append(rf'<a href="{context.sponsorship_uri}" class="sponsor" target="_blank">Become a sponsor</a>')
+            add_link(context.sponsorship_uri, r'Become a sponsor', r'class="sponsor" target="_blank"')
         if context.changelog:
-            footer.append(rf'<a href="poxy_changelog.html">Changelog</a>')
+            add_link(r'poxy_changelog.html', r'Changelog', '')
         if context.has_feed:
-            footer.append(rf'<a href="feed.xml" type="application/rss+xml">Feed</a>')
+            add_link(r'feed.xml', r'Feed', r'type="application/rss+xml"')
         if context.license and context.license[r'uri']:
-            footer.append(rf'<a href="{context.license["uri"]}" target="_blank">License</a>')
+            add_link(context.license[r'uri'], r'License')
         if context.generate_tagfile:
-            footer.append(
-                rf'<a href="{context.tagfile_path.name}" target="_blank" type="text/xml" download>Doxygen tagfile</a>'
-            )
+            add_link(context.tagfile_path.name, r'Doxygen tagfile', r'target="_blank" type="text/xml" download')
         if footer:
-            for i in range(1, len(footer)):
-                footer[i] = r'&bull; ' + footer[i]
             footer.append(r'<br><br>')
         footer.append(r'Site generated using <a href="https://github.com/marzer/poxy/">Poxy</a>')
-        for i in range(len(footer)):
-            conf(footer[i])
-        conf(r"'''")
+        fine_print = '\n'.join(['', *footer, ''])
+        conf(rf'FINE_PRINT = {fine_print!r}')
 
         conf_py_text = conf_py.getvalue()
         context.verbose(r'm.css conf.py:')
@@ -284,68 +301,41 @@ def _initialize_worker(context):
     _worker_context = context
 
 
-def postprocess_html_file(path, context: typing.Optional[Context] = None):
-    assert path is not None
-    assert isinstance(path, Path)
+def _run_fixers(context: Context, path: Path, text: str) -> str:
+    doc = None
+    for fix in context.fixers:
+        if isinstance(fix, fixers.HTMLFixer):
+            if doc is None:
+                doc = soup.HTMLDocument(text)
+            fix(context, doc, path)
+        else:
+            if doc is not None:
+                text = str(doc)
+                doc = None
+            text = fix(context, text, path)
+    return text if doc is None else str(doc)
+
+
+def postprocess_html_file(
+    path: Path, run_fixers: bool, context: typing.Optional[Context] = None
+) -> typing.Optional[navigation.PageData]:
     assert path.is_absolute()
     assert path.exists()
 
     if context is None:
-        global _worker_context
         context = _worker_context
     assert context is not None
-    assert isinstance(context, Context)
-
-    context.info(rf'Post-processing {path}')
-    text = None
-    html = None
-
-    def switch_to_html():
-        nonlocal context
-        nonlocal text
-        nonlocal html
-        if html is not None:
-            return
-        assert text is not None
-        assert context is not None
-        html = soup.HTMLDocument(text)
-
-    def switch_to_text():
-        nonlocal context
-        nonlocal text
-        nonlocal html
-        if html is None:
-            return
-        text = str(html)
-        html = None
 
     try:
         text = read_all_text_from_file(path, logger=context.verbose_logger)
-        changed = False
-
-        for fix in context.fixers:
-            if isinstance(fix, fixers.HTMLFixer):
-                switch_to_html()
-                assert html is not None
-                if fix(context, html, path):
-                    changed = True
-                    html.smooth()
-            elif isinstance(fix, fixers.PlainTextFixer):
-                switch_to_text()
-                new_text = fix(context, text, path)
-                if new_text is not None and new_text != text:
-                    text = new_text
-                    changed = True
-
-        if changed:
-            switch_to_text()
+        if run_fixers:
+            context.info(rf'Post-processing {path}')
+            text = _run_fixers(context, path, text)
             write_text(path, text, logger=context.verbose_logger)
+        return navigation.read_page(path.name, text) if context.theme != r'custom' else None
 
-    except Exception as e:
+    except BaseException as e:
         context.info(rf'{type(e).__name__} raised while post-processing {path}')
-        raise
-    except:
-        context.info(rf'Error occurred while post-processing {path}')
         raise
 
 
@@ -354,7 +344,9 @@ def postprocess_html(context: Context, pages: typing.Sequence[Path]):
     assert context is not None
     assert isinstance(context, Context)
 
-    files = filter_filenames(pages, context.html_include, context.html_exclude)
+    included = set(filter_filenames(pages, context.html_include, context.html_exclude))
+    # the sidebar and the previews are made from every page
+    files = included if context.theme == r'custom' else pages
     if not files:
         return
 
@@ -365,15 +357,16 @@ def postprocess_html(context: Context, pages: typing.Sequence[Path]):
     files = sorted(files, key=lambda file: sizes[file], reverse=True)
 
     threads = min(math.ceil(sum(sizes.values()) / _HTML_BYTES_PER_WORKER), len(files), context.threads, 16)
-    context.info(rf'Post-processing {len(files)} HTML files on {threads} thread{"s" if threads > 1 else ""}...')
+    context.info(rf'Post-processing {len(included)} HTML files on {threads} thread{"s" if threads > 1 else ""}...')
+    data = []
     if threads > 1:
         with futures.ProcessPoolExecutor(
             max_workers=threads, initializer=_initialize_worker, initargs=(context,)
         ) as executor:
-            jobs = [executor.submit(postprocess_html_file, file) for file in files]
+            jobs = [executor.submit(postprocess_html_file, file, file in included) for file in files]
             for future in futures.as_completed(jobs):
                 try:
-                    future.result()
+                    data.append(future.result())
                 except:
                     try:
                         executor.shutdown(wait=False, cancel_futures=True)
@@ -383,7 +376,10 @@ def postprocess_html(context: Context, pages: typing.Sequence[Path]):
 
     else:
         for file in files:
-            postprocess_html_file(file, context)
+            data.append(postprocess_html_file(file, file in included, context))
+
+    if context.theme != r'custom':
+        navigation.write_navigation(context, [page for page in data if page is not None])
 
 
 # ======================================================================================================================

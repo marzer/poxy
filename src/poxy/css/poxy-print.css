@@ -1,0 +1,61 @@
+@media print {
+	body > header,
+	body > footer,
+	#poxy-sidebar,
+	#poxy-toc,
+	#poxy-preview,
+	#search,
+	.poxy-skip-link,
+	.poxy-copy button {
+		display: none !important;
+	}
+	html {
+		background: none;
+	}
+	body {
+		display: block;
+	}
+	body > main {
+		padding: 0;
+	}
+	main article > .m-container {
+		max-width: none;
+		padding: 0;
+	}
+	main article :is(pre, .m-note, .m-block) {
+		margin-right: 0 !important;
+		margin-left: 0 !important;
+	}
+	pre {
+		overflow-wrap: anywhere;
+		white-space: pre-wrap;
+	}
+	article table.m-table:not(.m-flat) {
+		display: table;
+		overflow-wrap: anywhere;
+	}
+	pre.m-console,
+	pre.m-console * {
+		background-color: transparent !important;
+		color: var(--poxy-text-color) !important;
+	}
+	pre,
+	tr,
+	.m-note,
+	dl.m-doc dt {
+		break-inside: avoid;
+	}
+	h1,
+	h2,
+	h3,
+	h4,
+	dl.m-doc dt {
+		break-after: avoid;
+	}
+	main article p a.poxy-external::after {
+		content: " (" attr(href) ")";
+		color: var(--dim-color);
+		font-size: 0.85em;
+		overflow-wrap: anywhere;
+	}
+}

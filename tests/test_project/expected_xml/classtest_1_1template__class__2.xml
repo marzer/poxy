@@ -1,0 +1,72 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<doxygen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="compound.xsd" version="0.0.0" xml:lang="en-US">
+	<compounddef id="classtest_1_1template__class__2" kind="class" language="C++" prot="public">
+		<compoundname>test::template_class_2</compoundname>
+		<includes local="no">code.h</includes>
+		<templateparamlist>
+			<param>
+				<type><ref refid="concepttest_1_1concept__1" kindref="compound">concept_1</ref></type>
+				<declname>T</declname>
+				<defname>T</defname>
+			</param>
+		</templateparamlist>
+		<sectiondef kind="public-func">
+			<memberdef kind="function" id="classtest_1_1template__class__2_1do_the_thing" prot="public" static="no" const="yes" explicit="no" inline="no" virt="non-virtual">
+				<type>void</type>
+				<definition>void test::template_class_2&lt; T &gt;::do_the_thing</definition>
+				<argsstring>(const concept_3 auto &amp;value) const</argsstring>
+				<name>do_the_thing</name>
+				<qualifiedname>test::template_class_2::do_the_thing</qualifiedname>
+				<param>
+					<type>const <ref refid="concepttest_1_1concept__3" kindref="compound">concept_3</ref> auto &amp;</type>
+					<declname>value</declname>
+				</param>
+				<requiresclause><ref refid="concepttest_1_1nested_1_1concept__2" kindref="compound">nested::concept_2</ref>&lt;T&gt;    </requiresclause>
+				<briefdescription>
+					<para>A constrained function. </para>
+				</briefdescription>
+				<detaileddescription>
+					<para>
+						<parameterlist kind="param">
+							<parameteritem>
+								<parameternamelist>
+									<parametername>value</parametername>
+								</parameternamelist>
+								<parameterdescription>
+									<para>A value. </para>
+								</parameterdescription>
+							</parameteritem>
+						</parameterlist>
+					</para>
+				</detaileddescription>
+				<inbodydescription></inbodydescription>
+				<location file="src/code.h" line="249" column="6"/>
+			</memberdef>
+		</sectiondef>
+		<requiresclause><ref refid="cpp/concepts/copyable" kindref="compound" external="cppreference-doxygen-web.tag.xml">std::copyable</ref>&lt;T&gt;    </requiresclause>
+		<briefdescription>
+			<para>A constrained template class. </para>
+		</briefdescription>
+		<detaileddescription>
+			<para>
+				<parameterlist kind="templateparam">
+					<parameteritem>
+						<parameternamelist>
+							<parametername>T</parametername>
+						</parameternamelist>
+						<parameterdescription>
+							<para>A type. </para>
+						</parameterdescription>
+					</parameteritem>
+				</parameterlist>
+			</para>
+		</detaileddescription>
+		<location file="src/code.h" line="244" column="1" bodyfile="src/code.h" bodystart="245" bodyend="251"/>
+		<listofallmembers>
+			<member refid="classtest_1_1template__class__2_1do_the_thing" prot="public" virt="non-virtual">
+				<scope>test::template_class_2</scope>
+				<name>do_the_thing</name>
+			</member>
+		</listofallmembers>
+	</compounddef>
+</doxygen>

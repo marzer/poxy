@@ -53,20 +53,18 @@ def _diff(name, expected: str, actual: str) -> str:
     )
 
 
-@pytest.fixture(scope='module')
-def _outputs(request, tmp_path_factory):
-    """builds every project once for the module and caches {project_name: {kind: {file: text}}}."""
-    cache = {}
-    for project_dir, config in _PROJECTS:
-        work = tmp_path_factory.mktemp(project_dir.name)
-        cache[project_dir.name] = produce_outputs(project_dir, config, work)
-    return cache
+@pytest.fixture(scope='module', params=_PROJECTS, ids=[p.name for p, _ in _PROJECTS])
+def _build(request, tmp_path_factory):
+    """builds one project and returns (project_dir, {kind: {file: text}})."""
+    project_dir, config = request.param
+    return project_dir, produce_outputs(project_dir, config, tmp_path_factory.mktemp(project_dir.name))
 
 
-@pytest.mark.parametrize('project_dir,config', _PROJECTS, ids=[p.name for p, _ in _PROJECTS] or ['<none>'])
+# regenerate is first because it checks the doxygen version, and _build is slow
 @pytest.mark.parametrize('kind', ('html', 'xml'))
-def test_snapshot(project_dir, config, kind, regenerate, _outputs):
-    produced = _outputs[project_dir.name].get(kind)
+def test_snapshot(regenerate, _build, kind):
+    project_dir, outputs = _build
+    produced = outputs.get(kind)
     if produced is None:
         pytest.skip(f'{project_dir.name} does not produce {kind}')
 
@@ -88,6 +86,15 @@ def test_snapshot(project_dir, config, kind, regenerate, _outputs):
         _diff(name, expected[name], produced[name]) for name in sorted(expected) if expected[name] != produced[name]
     ]
     assert not diffs, '\n\n'.join(diffs)
+
+
+def test_werror_fails_on_an_unresolved_reference(tmp_path):
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'src' / 'w.h').write_text('/// @file\n/// @brief See @ref not_a_symbol.\n#pragma once\n')
+    (tmp_path / 'poxy.toml').write_text("name = 'Werror'\n\n[sources]\nrecursive_paths = './src'\n")
+    args = (tmp_path, '--noassets', '--html', '--no-xml')
+    assert run_poxy(*args).returncode == 0
+    assert run_poxy(*args, '--werror', check=False).returncode == 1
 
 
 def test_pages_bundle_iframe_content(tmp_path):
@@ -288,3 +295,77 @@ def test_a_list_after_a_bare_block_command_and_a_blank_line_is_in_the_block(_sit
 
 def test_a_bracketed_word_in_a_comment_is_not_a_tag(_site):
     assert 'with a [list].' in (_site / 'structwidget.html').read_text(encoding='utf-8')
+
+
+def _member_anchors(root, header: str) -> dict:
+    """builds a header and returns {stable anchor: anchor from doxygen}."""
+    (root / 'include' / 'sub').mkdir(parents=True)
+    (root / 'include' / 'sub' / 'w.h').write_text(header, encoding='utf-8')
+    config = "name = 'Anchors'\n\n[sources]\nrecursive_paths = 'include'\n"
+    (root / 'poxy.toml').write_text(config, encoding='utf-8')
+
+    run_poxy(root, '--noassets', '--html', '--no-xml', '--werror')
+    assert (root / 'html' / 'dir_include_sub.html').is_file()
+    page = bs4.BeautifulSoup((root / 'html' / 'structwidget.html').read_text(encoding='utf-8'), 'html.parser')
+    ids = [tag['id'] for tag in page.select('[id]')]
+    assert len(ids) == len(set(ids))
+    links = {str(a['href']) for a in page.select('a[href^="#"]')}
+    assert {'#search-2', '#push', '#push-2', '#operator-eq', '#mode-fast'} <= links
+    return {str(old.parent['id']): old['id'] for old in page.select('.poxy-old-anchor') if old.parent}
+
+
+def test_member_anchors_do_not_depend_on_the_declaration(tmp_path):
+    header = '''/// @file
+/// @brief x
+
+/// @dir
+/// @brief A directory.
+
+#pragma once
+
+/// @brief A widget. See widget::push(int) and widget::search().
+struct widget {
+    /// @brief The mode.
+    enum class mode : int {
+        fast, ///< Fast.
+        slow ///< Slow.
+    };
+    /// @brief Pushes.
+    void push(int value);
+    /// @brief Pushes two.
+    void push(int first, int second);
+    /// @brief Searches.
+    int search() const;
+    /// @brief Compares.
+    bool operator==(const widget& other) const;
+};
+'''
+    edited = header
+    for old, new in (
+        ('mode : int', 'mode : unsigned'),
+        ('int value', 'int v = 1'),
+        ('int second', 'int s'),
+        ('search() const', 'search() const noexcept'),
+        ('bool operator==(const widget& other)', 'constexpr bool operator==(const widget& rhs)'),
+    ):
+        assert old in edited
+        edited = edited.replace(old, new)
+    before = _member_anchors(tmp_path / 'before', header)
+    after = _member_anchors(tmp_path / 'after', edited)
+    assert set(before) == {'mode', 'mode-fast', 'mode-slow', 'push', 'push-2', 'search-2', 'operator-eq'}
+    assert set(after) == set(before)
+    assert after != before
+
+
+def test_the_default_include_is_relative_to_the_source_directory(tmp_path):
+    (tmp_path / 'include' / 'lib').mkdir(parents=True)
+    header = '/// @file\n/// @brief x\n#pragma once\n\n/// @brief A widget.\nstruct widget {};\n'
+    (tmp_path / 'include' / 'lib' / 'w.h').write_text(header, encoding='utf-8')
+    config = "name = 'Paths'\n\n[sources]\nrecursive_paths = 'include'\n"
+    (tmp_path / 'poxy.toml').write_text(config, encoding='utf-8')
+
+    run_poxy(tmp_path, '--noassets', '--html', '--no-xml', '--werror')
+    page = bs4.BeautifulSoup((tmp_path / 'html' / 'structwidget.html').read_text(encoding='utf-8'), 'html.parser')
+    include = page.find('div', class_='m-doc-include')
+    assert isinstance(include, bs4.Tag)
+    assert include.get_text().strip() == '#include <lib/w.h>'

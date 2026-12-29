@@ -2,10 +2,10 @@
 <doxygenindex xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="index.xsd" version="0.0.0" xml:lang="en-US">
 	<compound refid="structwidget" kind="struct">
 		<name>widget</name>
-		<member refid="structwidget_poxyhash0" kind="variable">
+		<member refid="structwidget_1value" kind="variable">
 			<name>value</name>
 		</member>
-		<member refid="structwidget_poxyhash1" kind="function">
+		<member refid="structwidget_1reset" kind="function">
 			<name>reset</name>
 		</member>
 	</compound>
@@ -21,7 +21,7 @@
 	<compound refid="poxy_changelog" kind="page">
 		<name>poxy_changelog</name>
 	</compound>
-	<compound refid="dir_poxyhash2" kind="dir">
+	<compound refid="dir_src" kind="dir">
 		<name>src</name>
 	</compound>
 	<compound refid="indexpage" kind="page">

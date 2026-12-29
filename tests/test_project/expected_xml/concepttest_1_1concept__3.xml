@@ -1,0 +1,48 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<doxygen xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="compound.xsd" version="0.0.0" xml:lang="en-US">
+	<compounddef id="concepttest_1_1concept__3" kind="concept">
+		<compoundname>test::concept_3</compoundname>
+		<includes local="no">code.h</includes>
+		<templateparamlist>
+			<param>
+				<type>typename T</type>
+			</param>
+			<param>
+				<type>typename Size</type>
+				<defval><ref refid="cpp/types/size_t" kindref="compound" external="cppreference-doxygen-web.tag.xml">std::size_t</ref></defval>
+			</param>
+		</templateparamlist>
+		<initializer>template &lt;typename T, typename Size = std::size_t&gt;
+concept concept_3 = <ref refid="concepttest_1_1concept__1" kindref="compound">concept_1</ref>&lt;T&gt;
+    &amp;&amp; requires(const T&amp; t) {
+           typename T::type;
+           { t.size() } noexcept -&gt; <ref refid="cpp/concepts/convertible_to" kindref="compound" external="cppreference-doxygen-web.tag.xml">std::convertible_to</ref>&lt;Size&gt;;
+       };</initializer>
+		<briefdescription>
+			<para>A concept that refines another one. </para>
+		</briefdescription>
+		<detaileddescription>
+			<para>
+				<parameterlist kind="templateparam">
+					<parameteritem>
+						<parameternamelist>
+							<parametername>T</parametername>
+						</parameternamelist>
+						<parameterdescription>
+							<para>A type. </para>
+						</parameterdescription>
+					</parameteritem>
+					<parameteritem>
+						<parameternamelist>
+							<parametername>Size</parametername>
+						</parameternamelist>
+						<parameterdescription>
+							<para>The type of the size. </para>
+						</parameterdescription>
+					</parameteritem>
+				</parameterlist>
+			</para>
+		</detaileddescription>
+		<location file="src/code.h" line="233" column="1"/>
+	</compounddef>
+</doxygen>

@@ -15,7 +15,8 @@ import typing
 
 from lxml import etree
 
-from .. import doxygen, graph, graph_xml, xml_utils
+from .. import doxygen, xml_utils
+from ..defaults import CPPREFERENCE_CONCEPTS, Defaults
 from ..project import Context
 from ..utils import *
 from ..xml_utils import require
@@ -31,6 +32,7 @@ from .impl_headers import (
     merge_implementation_nodes,
     relink_implementation_headers,
 )
+from .stable_ids import make_directory_ids, make_member_ids, old_anchors_by_page, replace_ids, replace_tagfile_anchors
 
 
 def collect_namespace_member_keys(documents: Documents) -> set:
@@ -141,10 +143,10 @@ def normalize_tagfile(tagfile_root, extra_namespace_member_keys=None) -> bool:
 
 
 # container kinds m.css prunes when they lack their own brief/detailed (orphaning documented children)
-_SURVIVOR_COMPOUND_KINDS = frozenset((r'namespace', r'class', r'struct', r'union', r'file'))
+_SURVIVOR_COMPOUND_KINDS = frozenset((r'namespace', r'class', r'struct', r'union', r'file', r'concept'))
 
 # inner-ref tags forming the m.css parent->child nesting we propagate survival across
-_SURVIVOR_INNER_TAGS = (r'innernamespace', r'innerclass')
+_SURVIVOR_INNER_TAGS = (r'innernamespace', r'innerclass', r'innerconcept')
 
 # m.css namespace for the empty <span> sentinel used by _document_all_stuff
 _MCSS_NAMESPACE = r'http://mcss.mosra.cz/doxygen/'
@@ -219,7 +221,6 @@ def relax_undocumented_pruning(context: Context, documents: Documents):
     for doc, compounddef in compounds(documents):
         if doc.id in documented and not documented[doc.id] and survives(doc.id):
             _inject_dummy_brief(compounddef)
-            doc.changed = True
 
         for memberdef in compounddef.iterfind(r'sectiondef/memberdef'):
             if memberdef.get(r'kind') != r'enum' or not _is_documented(memberdef):
@@ -227,13 +228,12 @@ def relax_undocumented_pruning(context: Context, documents: Documents):
             for enumvalue in memberdef.findall(r'enumvalue'):
                 if not _is_documented(enumvalue):
                     _inject_dummy_brief(enumvalue)
-                    doc.changed = True
 
 
 def delete_junk_documents(context: Context, documents: Documents):
     """Delete the 'file' compounds of markdown and dox files, and the 'dir' compounds of empty directories."""
     suffixes = tuple(doxygen.mangle_name(ext) for ext in (r'.dox', r'.md', r'.markdown'))
-    for id in [id for id in documents if id.endswith(suffixes) or id == r'md_home']:
+    for id in [id for id in documents if id.endswith(suffixes)]:
         delete_document(documents, id, logger=context.verbose_logger)
 
     # deleting a directory can make its parent empty
@@ -246,6 +246,11 @@ def delete_junk_documents(context: Context, documents: Documents):
                 delete_document(documents, doc.id, logger=context.verbose_logger)
                 deleted = True
 
+    for _, compounddef in compounds(documents, r'dir'):
+        for inner in compounddef.findall(r'innerfile') + compounddef.findall(r'innerdir'):
+            if inner.get(r'refid') not in documents:
+                compounddef.remove(inner)
+
 
 def process_index(context: Context, documents: Documents, headers: list[PublicHeader]):
     """Remove the index entries of deleted compounds, and collect the information about the others in the context."""
@@ -254,24 +259,22 @@ def process_index(context: Context, documents: Documents, headers: list[PublicHe
         return
     context.verbose(rf'Post-processing {index.path}')
 
-    index.changed |= fold_implementation_header_index_entries(
+    fold_implementation_header_index_entries(
         index.root, {impl.id: header.id for header in headers for impl in header.impls}
     )
 
     for compound in index.root.findall(r'compound'):
         if compound.get(r'kind') in (r'file', r'dir', r'concept') and compound.get(r'refid') not in documents:
             index.root.remove(compound)
-            index.changed = True
 
     # enumerate all compound pages and their types for later (e.g. HTML post-process)
     for compound in index.root.findall(r'compound'):
-        title = compound.find(r'title')
         register_compound(
             context,
             id=require(compound.get(r'refid')).strip(),
             kind=require(compound.get(r'kind')),
             name=require(compound.find(r'name')).text,
-            title=require(title.text).strip() if title is not None else r'',
+            title=r'',
         )
         context.compound_kinds.add(compound.get(r'kind'))
 
@@ -287,8 +290,8 @@ def register_compound(context: Context, id: str, kind: str, name, title):
 def resolve_member_references(context: Context, documents: Documents):
     """Replace each <member> with a copy of the <memberdef> it refers to, because m.css can't resolve them."""
     references = [
-        (doc, member)
-        for doc, compounddef in compounds(documents, r'file', r'namespace')
+        member
+        for _, compounddef in compounds(documents, r'file', r'namespace')
         for member in compounddef.iterfind(r'sectiondef/member')
         if member.get(r'refid')
     ]
@@ -301,13 +304,12 @@ def resolve_member_references(context: Context, documents: Documents):
             memberdefs.setdefault(memberdef.get(r'id'), memberdef)
 
     unresolved = {}
-    for doc, member in references:
+    for member in references:
         memberdef = memberdefs.get(member.get(r'refid'))
         if memberdef is None:
             unresolved[member.get(r'refid')] = True
             continue
         require(member.getparent()).replace(member, copy.deepcopy(memberdef))
-        doc.changed = True
     for id in unresolved:
         context.warning(rf"could not resolve <member> reference with id '{id}'!")
 
@@ -344,78 +346,76 @@ def normalize_compounds(context: Context, documents: Documents):
             context.warning(rf'{doc.path} did not contain a valid <compoundname>!')
             continue
 
-        title = compounddef.find(r'title')
-        title = title.text if title is not None else name
+        title = compounddef.findtext(r'title') or name
         if id not in context.compounds:
             register_compound(context, id=id, kind=kind, name=name, title=title)
         elif not context.compounds[id][r'title']:
             context.compounds[id][r'title'] = title
 
-        doc.changed |= normalize_compound(compounddef, kind, name, type_ids_by_name, type_names_by_id)
+        normalize_compound(compounddef, kind, name, type_ids_by_name, type_names_by_id)
 
     context.verbose_value(r'Context.compounds', context.compounds)
     context.verbose_value(r'Context.compound_pages', context.compound_pages)
     context.verbose_value(r'Context.compound_kinds', context.compound_kinds)
 
 
-def normalize_compound(compounddef, kind: str, name: str, type_ids_by_name: dict, type_names_by_id: dict) -> bool:
-    changed = fixups.fix_programlisting(compounddef)
-    changed |= fixups.restore_links(compounddef)
+def normalize_compound(compounddef, kind: str, name: str, type_ids_by_name: dict, type_names_by_id: dict):
+    fixups.fix_programlisting(compounddef)
+    fixups.restore_links(compounddef)
     # fold a markdown list's first item back in when it shared a line with a block command
     # (e.g. '@see - @ref a' / '- @ref b'), which doxygen leaves stranded as inline '- ...' text
-    changed |= fixups.fix_leading_list_item(compounddef)
-    changed |= fixups.move_lists_into_empty_blocks(compounddef)
+    fixups.fix_leading_list_item(compounddef)
+    fixups.move_lists_into_empty_blocks(compounddef)
     # doxygen 1.11.0 emits a <linebreak/> at the end of a detailed description's final paragraph
-    changed |= fixups.strip_trailing_paragraph_linebreaks(compounddef)
+    fixups.strip_trailing_paragraph_linebreaks(compounddef)
     # markdown table cell padding survives into the XML in version-dependent amounts
-    changed |= fixups.strip_table_cell_padding(compounddef)
+    fixups.strip_table_cell_padding(compounddef)
     # older doxygen leaves a markdown table inline in the paragraph before it
-    changed |= fixups.split_paragraphs_around_tables(compounddef)
+    fixups.split_paragraphs_around_tables(compounddef)
     if doxygen.duplicates_markdown_anchor_link_text():
-        changed |= fixups.strip_duplicated_ref_text(compounddef)
+        fixups.strip_duplicated_ref_text(compounddef)
     # m.css can't handle rich/empty <title>s; the SectionTitleCodeSpans HTML fixer restores the code spans
-    changed |= fixups.normalize_section_titles(compounddef)
+    fixups.normalize_section_titles(compounddef)
 
     if kind == r'page':
-        changed |= fixups.unwrap_synthetic_page_sections(compounddef)
-        changed |= fixups.fix_nested_tableofcontents(compounddef)
-        changed |= fixups.strip_toc_section_docs(compounddef)
-        return changed
+        fixups.normalize_page_sections(compounddef)
+        fixups.fix_nested_tableofcontents(compounddef)
+        fixups.strip_toc_section_docs(compounddef)
+        return
 
-    changed |= fixups.merge_userdefined_sections(compounddef)
-    changed |= fixups.sort_userdefined_sections(compounddef)
+    fixups.merge_userdefined_sections(compounddef)
+    fixups.sort_userdefined_sections(compounddef)
     for section in compounddef.findall(r'sectiondef'):
-        changed |= fixups.remove_duplicate_members(section)
-        changed |= fixups.fix_leaked_keywords(section)
-        changed |= fixups.fix_trailing_return_types(section)
-        changed |= fixups.normalize_member_definitions(section)
-        changed |= fixups.resort_members(section, kind)
+        fixups.remove_duplicate_members(section)
+        fixups.fix_leaked_keywords(section)
+        fixups.fix_trailing_return_types(section)
+        fixups.normalize_member_definitions(section)
+        fixups.resort_members(section, kind)
     # re-link plain-text member types some doxygen versions stopped cross-referencing
-    changed |= fixups.resolve_plain_type_references(compounddef, type_ids_by_name, name)
-    changed |= fixups.fix_class_name_references(compounddef, type_names_by_id)
+    fixups.resolve_plain_type_references(compounddef, type_ids_by_name, name)
+    fixups.fix_class_name_references(compounddef, type_names_by_id)
 
     if kind == r'file':
         for tag in (r'includes', r'includedby', r'incdepgraph', r'invincdepgraph'):
             for node in compounddef.findall(tag):
                 compounddef.remove(node)
-                changed = True
 
     if kind in (r'group', r'namespace'):
-        changed |= fixups.set_innerconcept_prot(compounddef)
-        changed |= fixups.sort_inner_refs(compounddef)
+        fixups.set_innerconcept_prot(compounddef)
+        fixups.sort_inner_refs(compounddef)
 
     if kind == r'concept':
-        changed |= fixups.normalize_concept_definition(compounddef)
-
-    return changed
+        fixups.normalize_concept_definition(compounddef)
 
 
 def mark_inline_namespaces(context: Context, documents: Documents):
-    for ns in context.inline_namespaces:
-        doc = documents.get(rf'namespace{doxygen.mangle_name(ns)}')
-        if doc is not None:
-            require(doc.compounddef).set(r'inline', r'yes')
-            doc.changed = True
+    ids = {rf'namespace{doxygen.mangle_name(ns)}' for ns in context.inline_namespaces}
+    for id in ids & documents.keys():
+        require(documents[id].compounddef).set(r'inline', r'yes')
+    for doc in documents.values():
+        for inner in doc.root.iterfind(r'compounddef/innernamespace'):
+            if inner.get(r'refid') in ids:
+                inner.set(r'inline', r'yes')
 
 
 def add_inner_refs(compounddef, refs) -> bool:
@@ -458,7 +458,6 @@ def add_missing_inner_refs(documents: Documents):
         if add_inner_refs(compounddef, refs):
             # the same order as versions where doxygen emitted them natively
             fixups.sort_inner_refs(compounddef)
-            doc.changed = True
 
 
 def add_missing_concept_includes(documents: Documents):
@@ -470,10 +469,10 @@ def add_missing_concept_includes(documents: Documents):
         location = location_of(compounddef)
         if includes is not None and location:
             includes_by_location.setdefault(location, includes)
-    for doc, compounddef in compounds(documents, r'concept'):
+    for _, compounddef in compounds(documents, r'concept'):
         includes = includes_by_location.get(location_of(compounddef))
         if includes is not None:
-            doc.changed |= fixups.add_concept_includes(compounddef, includes)
+            fixups.add_concept_includes(compounddef, includes)
 
 
 def add_missing_file_concepts(documents: Documents):
@@ -483,17 +482,67 @@ def add_missing_file_concepts(documents: Documents):
     for doc, compounddef in compounds(documents, r'concept'):
         location = location_of(compounddef)
         refs_by_location.setdefault(location, []).append((r'concept', doc.id, name_of(compounddef)))
-    for doc, compounddef in compounds(documents, r'file'):
+    for _, compounddef in compounds(documents, r'file'):
         location = location_of(compounddef)
         if not location or location not in refs_by_location:
             continue
-        doc.changed |= add_inner_refs(compounddef, refs_by_location[location])
+        add_inner_refs(compounddef, refs_by_location[location])
         # every version has to have the same sorted, public form
-        doc.changed |= fixups.set_innerconcept_prot(compounddef)
-        doc.changed |= fixups.sort_inner_refs(compounddef)
+        fixups.set_innerconcept_prot(compounddef)
+        fixups.sort_inner_refs(compounddef)
 
 
-def preprocess_tagfile(context: Context, documents: Documents, headers: list[PublicHeader]):
+def add_missing_group_concepts(context: Context, documents: Documents):
+    """Add the <innerconcept>s to the groups. Doxygen 1.9.3 and 1.9.8 - 1.14 only write them to the tagfile."""
+    concepts = {name_of(compounddef): doc.id for doc, compounddef in compounds(documents, r'concept')}
+    groups = {doc.id: doc for doc, _ in compounds(documents, r'group')}
+    if not concepts or not groups or not context.tagfile_path.exists():
+        return
+    for compound in xml_utils.read(context.tagfile_path).iterfind(r'compound[@kind="group"]'):
+        doc = groups.get(Path(compound.findtext(r'filename') or r'').stem)
+        names = [concept.text for concept in compound.iterfind(r'concept')]
+        refs = [(r'concept', concepts[name], name) for name in names if name in concepts]
+        if doc is None or not refs:
+            continue
+        compounddef = require(doc.compounddef)
+        if add_inner_refs(compounddef, refs):
+            fixups.sort_inner_refs(compounddef)
+
+
+def link_constraints(context: Context, documents: Documents):
+    """Link the names in requires clauses, constrained types and the definitions of concepts."""
+    targets = {
+        name: fixups.LinkTarget(
+            is_concept=True,
+            attributes={r'refid': page, r'kindref': r'compound', r'external': context.cppref_tagfile.name},
+        )
+        for name, page in CPPREFERENCE_CONCEPTS.items()
+    }
+    for doc, compounddef in compounds(documents, r'namespace', r'struct', r'class', r'union', r'concept'):
+        name = name_of(compounddef)
+        kind = compounddef.get(r'kind')
+        has_page = context.sources.extract_all or _is_documented(compounddef)
+        linkable = has_page and kind != r'namespace' and compounddef.get(r'prot') != r'private'
+        attributes = {r'refid': doc.id, r'kindref': r'compound'} if linkable else None
+        targets[name] = fixups.LinkTarget(is_concept=kind == r'concept', attributes=attributes)
+        # the members can hide a concept that is in an outer scope
+        for member_name in {member.text for member in compounddef.iterfind(r'sectiondef/memberdef/name')}:
+            if member_name != name.rpartition(r'::')[2]:
+                targets.setdefault(rf'{name}::{member_name}', fixups.LinkTarget(is_concept=False, attributes=None))
+
+    for _, compounddef in compounds(documents):
+        kind = compounddef.get(r'kind')
+        if kind in (r'page', r'dir', r'example'):
+            continue
+        scope = r'' if kind in (r'file', r'group') else name_of(compounddef)
+        fixups.link_constraints(compounddef, targets, scope)
+        class_parameters = fixups.template_parameter_names(compounddef)
+        for member in compounddef.iterfind(r'sectiondef/memberdef'):
+            scope_of_member = (member.findtext(r'qualifiedname') or scope).rpartition(r'::')[0] or scope
+            fixups.link_constraints(member, targets, scope_of_member, class_parameters)
+
+
+def preprocess_tagfile(context: Context, documents: Documents, headers: list[PublicHeader], member_ids: dict):
     """Normalise the generated tagfile and fold the implementation headers into it, so other projects get
     version-independent output where everything is in the public header."""
     if not context.generate_tagfile or not context.tagfile_path or not context.tagfile_path.exists():
@@ -503,6 +552,7 @@ def preprocess_tagfile(context: Context, documents: Documents, headers: list[Pub
     if headers:
         context.verbose(rf"Folding implementation headers in '{context.tagfile_path}'")
         fold_implementation_headers_in_tagfile(root, headers)
+    replace_tagfile_anchors(root, member_ids)
     # always re-serialise so the xml declaration is canonical regardless of doxygen version (doxygen
     # emits "standalone='yes' ?>", lxml the plain form); body whitespace is preserved either way
     xml_utils.write(root, context.tagfile_path)
@@ -519,7 +569,10 @@ def preprocess_xml(context: Context):
 
     headers = find_implementation_headers(context, documents)
     delete_junk_documents(context, documents)
+    replace_ids(context, documents, make_directory_ids(context, documents))
     process_index(context, documents, headers)
+    # before the headings are flattened, because a heading can contain a reference to a #define
+    resolve_define_refs(context, documents)
     if doxygen.has_unresolved_member_references():
         resolve_member_references(context, documents)
     normalize_compounds(context, documents)
@@ -530,40 +583,21 @@ def preprocess_xml(context: Context):
     add_missing_inner_refs(documents)
     add_missing_concept_includes(documents)
     add_missing_file_concepts(documents)
+    add_missing_group_concepts(context, documents)
     if headers:
         merge_implementation_nodes(context, documents, headers, extracted)
         delete_implementation_headers(context, documents, headers)
         relink_implementation_headers(context, documents, headers)
 
     relax_undocumented_pruning(context, documents)
+    link_constraints(context, documents)
+
+    # after the implementation headers are merged, because that moves members to other pages
+    member_ids = make_member_ids(documents)
+    context.old_anchors = old_anchors_by_page(member_ids)
+    preprocess_tagfile(context, documents, headers, member_ids)
+    replace_ids(context, documents, member_ids)
     save_documents(documents, logger=context.verbose_logger)
-    preprocess_tagfile(context, documents, headers)
-
-
-def preprocess_xml_v2(context: Context):
-    assert context is not None
-    assert isinstance(context, Context)
-
-    log_func = lambda m: context.verbose(m)
-
-    g = graph_xml.read_graph_from_xml(context.temp_xml_dir, log_func=log_func)
-
-    # delete 'file' nodes for markdown and dox files
-    g.remove(filter=lambda n: n.type is graph.File and re.search(r'[.](?:md|dox)$', n.local_name, flags=re.I))
-
-    # delete empty 'dir' nodes
-    g.remove(filter=lambda n: n.type is graph.Directory and not len(list(n(graph.File, graph.Directory))))
-
-    # todo:
-    # - extract namespaces, types and enum values for syntax highlighting
-    # - enumerate all compound pages and their types for later (e.g. HTML post-process)
-    # - merge user-defined sections with the same name
-    # - sort user-defined sections based on their name
-    # - implementation headers
-
-    for f in enumerate_files(context.temp_xml_dir, any=r'*.xml'):
-        delete_file(f, logger=log_func)
-    graph_xml.write_graph_to_xml(g, context.temp_xml_dir, log_func=log_func)
 
 
 # elements whose internal text must never be rewritten into <ref>s; their tails are still prose
@@ -703,6 +737,7 @@ def unlink_code_refs(root) -> bool:
 
 
 _AUTOTOC_ANCHOR = re.compile(r'autotoc_md[0-9]+')
+_NOT_A_LETTER = re.compile(r'[\W\d_]+')
 
 
 def strip_markdown_file_anchors(root) -> bool:
@@ -718,11 +753,16 @@ def strip_markdown_file_anchors(root) -> bool:
     Neither is a link target anybody can sensibly use, so both exist only to break convergence.
     """
     changed = False
+    compounddef = root.find(r'compounddef')
+    location = location_of(compounddef) if compounddef is not None else None
+    # letters only, because each version of doxygen mangles the other characters in a different way
+    file_name = _NOT_A_LETTER.sub(r'', Path(location).stem) if location else r''
     for anchor in list(root.iter(r'anchor')):
         anchor_id = anchor.get(r'id') or r''
         i = anchor_id.rfind(r'_1')
         local = anchor_id[i + 2 if i >= 0 else 0 :]
-        if not local.startswith(r'md_') and not _AUTOTOC_ANCHOR.fullmatch(local):
+        is_file_anchor = local.startswith(r'md_') and _NOT_A_LETTER.sub(r'', local).endswith(file_name)
+        if not is_file_anchor and not _AUTOTOC_ANCHOR.fullmatch(local):
             continue
         parent = require(anchor.getparent())
         if anchor.tail:
@@ -758,11 +798,7 @@ def read_index_define_names(dir) -> set:
     return names
 
 
-def resolve_define_refs(context: Context):
-    assert context is not None
-    assert isinstance(context, Context)
-
-    documents = load_documents(context.temp_xml_dir)
+def resolve_define_refs(context: Context, documents: Documents):
     documents = {id: doc for id, doc in documents.items() if doc.root.tag == r'doxygen'}
     defines = dict()
     for doc in documents.values():
@@ -770,12 +806,10 @@ def resolve_define_refs(context: Context):
 
     pattern = define_ref_pattern(defines)
     for doc in documents.values():
-        doc.changed |= unlink_code_refs(doc.root)
-        doc.changed |= strip_markdown_file_anchors(doc.root)
+        unlink_code_refs(doc.root)
+        strip_markdown_file_anchors(doc.root)
         if resolve_define_refs_in_tree(doc.root, defines, pattern):
             context.verbose(rf'Resolved #define references in {doc.path}')
-            doc.changed = True
-    save_documents(documents, logger=context.verbose_logger)
 
 
 _TYPE_KINDS = (r'class', r'struct', r'union', r'concept')
@@ -786,20 +820,14 @@ def _identifier_of(node) -> typing.Optional[str]:
     return name if name and re.fullmatch(r'[a-zA-Z0-9_:]+', name) else None
 
 
-def collect_names(node, names: dict):
+def collect_names(root, names: dict):
     """Collect the names in an index or tagfile that the syntax highlighter has to know about."""
-    for namespace in node.findall(r'namespace'):
-        names[r'namespaces'].add(_identifier_of(namespace))
-    for class_ in node.findall(r'class'):
-        if class_.get(r'kind') in (r'class', r'struct', r'union'):
-            names[r'types'].add(_identifier_of(class_))
-    for compound in node.findall(r'compound'):
+    for compound in root.findall(r'compound'):
         kind = compound.get(r'kind')
         name = _identifier_of(compound)
         if name is None or kind not in (r'namespace', *_TYPE_KINDS):
             continue
         names[r'namespaces' if kind == r'namespace' else r'types'].add(name)
-        collect_names(compound, names)
         collect_member_names(compound, name, names)
 
 
@@ -824,10 +852,29 @@ def collect_member_names(compound, compound_name: str, names: dict):
                 enums[refid] = qualified_name
         elif kind == r'enumvalue' and refid:
             enum_values.append((refid, name))
+        elif kind == r'enumeration':  # tagfiles
+            names[r'types'].add(qualified_name)
+            names[r'enums'].update(rf'{qualified_name}::{value.text}' for value in member.findall(r'enumvalue'))
     for refid, name in enum_values:
         for enum_refid, enum_name in enums.items():
-            if refid.startswith(enum_refid):
+            if refid.startswith(rf'{enum_refid}-'):
                 names[r'enums'].add(rf'{enum_name}::{name}')
+
+
+def symbol_names(index) -> set:
+    """The unqualified names of the symbols in an index.xml."""
+    symbols = [c for c in index.findall(r'compound') if c.get(r'kind') in (r'namespace', *_TYPE_KINDS)]
+    names = {_identifier_of(symbol) for symbol in (*symbols, *index.iter(r'member'))}
+    return {name.rpartition(r'::')[2] for name in names if name}
+
+
+def drop_hidden_autolinks(autolinks, symbols: set) -> tuple:
+    """Remove the default autolinks that match the name of one of the symbols."""
+    defaults = [link for link in autolinks if link in Defaults.autolinks.items()]
+    any_default = re.compile('|'.join(rf'(?:{pattern})' for pattern, _ in defaults))
+    matched = [name for name in symbols if any_default.fullmatch(name)]
+    hidden = {link for link in defaults if any(re.fullmatch(link[0], name) for name in matched)}
+    return tuple(link for link in autolinks if link not in hidden)
 
 
 def parse_xml(context: Context):
@@ -852,6 +899,7 @@ def parse_xml(context: Context):
         # #defines are file/group members rather than compounds; collect their names for macro
         # highlighting, and to decide whether the macros index page gets a navbar link
         if root.tag == r'doxygenindex':
+            context.autolinks = drop_hidden_autolinks(context.autolinks, symbol_names(root))
             for member in root.iter(r'member'):
                 if member.get(r'kind') == r'define':
                     context.has_macros = True
@@ -865,52 +913,9 @@ def parse_xml(context: Context):
     context.verbose_object(r'Context.code_blocks', context.code_blocks)
 
 
-def clean_xml(context: Context, dir=None):
-    assert context is not None
-    assert isinstance(context, Context)
-    if dir is None:
-        dir = context.temp_xml_dir
-
-    xml_files = get_all_files(dir, any=(r'*.xml'))
-    for xml_file in xml_files:
-        root = xml_utils.read(
-            xml_file,
-            parser=xml_utils.create_parser(remove_blank_text=True),
-            logger=context.verbose_logger,  #
-        )
-
-        # some description nodes end up with just whitespace; I guess lxml gets a bit confused here
-        for elem in root.iter(r'briefdescription', r'detaileddescription', r'inbodydescription'):
-            if len(elem) or not elem.text:
-                continue
-            if elem.text.strip() == r'':
-                elem.text = r''
-
-        # indent() will fuck up the formatting of some 'document-style' elements so we need to find and
-        # extract those elements before prettifying the overall document
-        sacred_elements = []
-        sacred_element_ids = set()
-        for elem in root.iter(r'programlisting', r'initializer', r'formula', r'computeroutput'):
-            already_processed = False
-            for parent in elem.iterancestors():
-                if id(parent) in sacred_element_ids:
-                    already_processed = True
-                    break
-            if already_processed:
-                continue
-            parent = require(elem.getparent())
-            sacred_elements.append((elem, parent, parent.index(elem)))
-            sacred_element_ids.add(id(elem))
-        for elem, parent, _ in reversed(sacred_elements):
-            parent.remove(elem)
-
-        etree.indent(root, space='\t')
-
-        # re-insert the extracted elements in their original positions
-        for elem, parent, index in sacred_elements:
-            parent.insert(index, elem)
-
-        xml_utils.write(root, xml_file, logger=context.verbose_logger)  #
+def clean_xml(context: Context, dir):
+    """Indent the XML files in a directory."""
+    save_documents(load_documents(dir), logger=context.verbose_logger)
 
 
 def compile_regexes(context: Context):

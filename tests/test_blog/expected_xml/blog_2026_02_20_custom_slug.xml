@@ -7,9 +7,7 @@
 			<para>A one-line summary used for the excerpt. </para>
 		</briefdescription>
 		<detaileddescription>
-			<para>
-				<mcss:footernavigation xmlns:mcss="http://mcss.mosra.cz/doxygen/"/>
-			</para>
+			<para> <mcss:footernavigation xmlns:mcss="http://mcss.mosra.cz/doxygen/"/></para>
 			<para>The front matter title and slug both override what the filename would have given. </para>
 		</detaileddescription>
 		<location file="poxy_blog_blog_2026_02_20_custom_slug.dox"/>

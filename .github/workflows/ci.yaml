@@ -13,7 +13,6 @@ on:
             - "**.md"
             - "**.yml"
             - "tests/**"
-            - "**/poxy/data/*"
             - "**/workflows/**.yaml"
             - ".pre-commit-config.yaml"
             - ".clang-format"
@@ -28,6 +27,7 @@ on:
             - "**"
         tags-ignore:
             - "**"
+    pull_request:
     workflow_dispatch:
 
 concurrency:
@@ -49,6 +49,10 @@ jobs:
                   python -m pip install '.[dev]'
             - name: pre-commit
               run: pre-commit run --all-files --show-diff-on-failure
+            - name: JavaScript syntax
+              run: |
+                  node --check src/poxy/js/poxy.js
+                  node --check src/poxy/js/poxy-page.js
 
     # static type checking (pyright)
     typecheck:
@@ -118,8 +122,15 @@ jobs:
                     - "1.16.0"
                     - "1.17.0"
                     - "1.18.0"
+                # the oldest and newest python, because the unit job has no doxygen
+                include:
+                    - doxygen: "1.9.3"
+                      python: "3.9"
+                      os: ubuntu-24.04 # the newest image with python 3.9
+                    - doxygen: "1.18.0"
+                      python: "3.14"
 
-        runs-on: ubuntu-latest
+        runs-on: ${{ matrix.os || 'ubuntu-latest' }}
 
         defaults:
             run:
@@ -142,7 +153,7 @@ jobs:
             - name: Install python
               uses: actions/setup-python@v6
               with:
-                  python-version: "3.13"
+                  python-version: "${{ matrix.python || '3.13' }}"
 
             - name: Install poxy
               run: |
@@ -157,8 +168,7 @@ jobs:
                   poxy --help
 
             # strict: the golden must be reproduced regardless of doxygen version.
-            # the whole suite runs here, not just the snapshots: this is the only job with doxygen on
-            # PATH, so it is also where the tests that need it (test_context_config) actually execute
+            # some of the unit tests are skipped in the unit job because they run doxygen
             - name: Snapshot convergence
               run: python -m pytest tests -ra
 
@@ -168,6 +178,42 @@ jobs:
                   cd tests/test_project
                   poxy --verbose
                   poxy --bug-report
+                  unzip -p poxy_bug_report.zip poxy_bug_report/metadata.txt | grep -x 'returncode: 0'
+
+    # one golden run with windows paths, quoting and encodings
+    windows:
+        runs-on: windows-latest
+
+        defaults:
+            run:
+                shell: bash
+
+        steps:
+            - name: Install doxygen
+              uses: ssciwr/doxygen-install@v2
+              with:
+                  version: "1.14.0"
+
+            - uses: actions/checkout@v6
+
+            - name: Install python
+              uses: actions/setup-python@v6
+              with:
+                  python-version: "3.13"
+
+            # doxygen runs python for each markdown file, and the path of python can have a space
+            - name: Install poxy
+              run: |
+                  python -m venv "../py env"
+                  "../py env/Scripts/python" -m pip install --upgrade '.[test]'
+
+            - name: Run tests
+              run: '"../py env/Scripts/python" -m pytest tests -ra'
+
+            - name: CLI smoke
+              run: |
+                  cd tests/test_project
+                  "../../../py env/Scripts/poxy" --verbose
 
     # lint the workflow files + their embedded shell (catches release-script bugs before they misfire)
     actionlint:
@@ -207,7 +253,7 @@ jobs:
     # under a PAT (not the default GITHUB_TOKEN) so the tag it pushes triggers publish.yaml -> PyPI.
     # idempotent: if a release for the current VERSION already exists it no-ops, so it's safe on every push.
     release:
-        needs: [lint, typecheck, unit, convergence, actionlint, package]
+        needs: [lint, typecheck, unit, convergence, windows, actionlint, package]
         if: github.ref == 'refs/heads/main'
         runs-on: ubuntu-slim
 

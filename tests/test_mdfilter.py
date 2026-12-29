@@ -371,3 +371,163 @@ def test_filter_output_is_utf8_in_any_locale(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert re.search('a \N{RIGHTWARDS ARROW} b', result.stdout.decode('utf-8'))
+    assert result.stderr == b''
+
+
+@pytest.mark.parametrize(
+    'text,mask',
+    [
+        ('```one line```\nx', '..'),
+        ('~~~\nx\n~~~\ny', '###.'),
+        ('- ```\n  # x\n  ```\n# y', '###.'),
+        ('1. ~~~\n   x\n   ~~~\ny', '###.'),
+        ('```\n```cpp\n# x\n```\ny', '####.'),
+        ('````\n```\n# x\n````\ny', '####.'),
+        ('```\nx', '##'),
+        ('@f[\nx\n---\n@f]\ny', '####.'),
+        ('@f{align}{\nx\n@f}\ny', '###.'),
+        ('@startuml\n# x\n@enduml\ny', '###.'),
+        ('@dot\n# x\n@enddot\ny', '###.'),
+        ('@htmlonly\n# x\n@endhtmlonly\ny', '###.'),
+        ('@htmlonly<a>@endhtmlonly x\ny', '..'),
+        ('a\n\n    x\n\n    y\nb', '..###.'),
+        ('a\n    x', '..'),
+        ('- a\n\n    x', '...'),
+        ('- a\n\nb\n\n    x', '....#'),
+    ],
+)
+def test_fence_mask(text, mask):
+    assert ''.join('#' if is_code else '.' for is_code in mdfilter.fence_mask(text.split('\n'))) == mask
+
+
+@pytest.mark.parametrize('rule', ['---', ' -----  '])
+@pytest.mark.parametrize(
+    'above',
+    ['- a', '- a\n  b', '* a\n* b', '1. a\n2. b', '> a', '> a\nb', '| a |', '</div>', '<img src="x">', '<!-- x -->'],
+)
+def test_a_rule_below_a_block_is_not_a_heading_underline(above, rule):
+    assert setext_to_atx(f'{above}\n{rule}\nx') == f'{above}\n\n{rule}\nx'
+
+
+@pytest.mark.parametrize(
+    'text,expected',
+    [
+        ('1. Introduction\n---', '## 1. Introduction'),
+        ('- a\n\nTitle\n---', '- a\n\n## Title'),
+        ('# A\nTitle\n---', '# A\n## Title'),
+        ('<b>Title</b> x\n===', '# <b>Title</b> x'),
+        ('a\n\n---\n', 'a\n\n---\n'),
+        ('a\n    ---', 'a\n    ---'),
+        ('    a\n---', '    a\n---'),
+    ],
+)
+def test_setext_heading_text(text, expected):
+    assert setext_to_atx(text) == expected
+
+
+@pytest.mark.parametrize(
+    'heading,anchor',
+    [
+        ('Getting started', 'getting-started'),
+        ('What is `foo_bar()`?', 'what-is-foo_bar'),
+        ('C++ & [Python](x.md)', 'c--python'),
+        ('A - B', 'a---b'),
+        ('Closed ##', 'closed'),
+    ],
+)
+def test_links_to_github_heading_anchors_become_links_to_the_label(heading, anchor):
+    text = mdfilter.resolve_heading_links(
+        f'## {heading} {{#label}}\n\n[a](#{anchor}) `[a](#{anchor})`\n\n[b]: #{anchor}\n'
+    )
+    assert text == f'## {heading} {{#label}}\n\n[a](#label) `[a](#{anchor})`\n\n[b]: #label\n'
+
+
+@pytest.mark.parametrize(
+    'link,expected',
+    [
+        ('#notes', '#p_notes'),
+        ('#Notes', '#p_notes'),
+        ('#notes-1', '#p_notes_2'),
+        ('#custom', '#custom'),
+        ('#p_notes', '#p_notes'),
+        ('#elsewhere', '#elsewhere'),
+        ('page.md#notes', 'page.md#notes'),
+    ],
+)
+def test_preprocess_resolves_in_page_links(link, expected):
+    text = f'# T\n\n[x]({link})\n\n## Notes\n\n## Notes\n\n## Other {{#custom}}\n'
+    assert f'[x]({expected})' in preprocess(text, 'p')
+
+
+@pytest.mark.parametrize('heading', ['See also', 'Contents of the box'])
+def test_a_link_list_in_a_later_section_is_not_a_toc(heading):
+    text = f'# T\n\n## A\n\n## {heading}\n\n- [A](#a)\n- [B](#b)\n'
+    assert strip_handrolled_toc(text) == text
+
+
+@pytest.mark.parametrize('heading', ['Contents', 'Table of contents', 'TABLE OF CONTENTS {#p_toc}'])
+def test_a_link_list_below_a_contents_heading_is_a_toc(heading):
+    text = f'# T\n\n## Intro\n\n## {heading}\n\n- [A](#a)\n- [B](#b)\n\n## A\n'
+    assert strip_handrolled_toc(text) == f'# T\n\n## Intro\n\n## {heading}\n\n@tableofcontents\n\n## A\n'
+
+
+def test_a_link_list_below_the_first_heading_of_a_page_without_a_title_is_not_a_toc():
+    text = '# A\n\n- [A](#a)\n- [B](#b)\n'
+    assert strip_handrolled_toc(text, has_title=False) == text
+
+
+def test_a_handrolled_toc_is_removed_when_the_page_has_a_toc_already():
+    assert strip_handrolled_toc('a\n\n- [A](#a)\n- [B](#b)\n\nb\n', has_toc=True) == 'a\n\nb\n'
+
+
+@pytest.mark.parametrize(
+    'path,ambiguous,expected',
+    [
+        ('README.md', [], 'readme'),
+        ('lib/README.md', [], 'readme'),
+        ('lib/README.md', ['readme'], 'lib_readme'),
+        ('README.md', ['readme'], 'readme'),
+        ('../README.md', ['readme'], 'parent_readme'),
+        ('lib/README.md', ['guide'], 'readme'),
+    ],
+)
+def test_label_prefix(path, ambiguous, expected):
+    assert mdfilter.label_prefix(os.path.abspath(path), ambiguous) == expected
+
+
+def test_label_prefixes_of_non_latin_paths_are_different():
+    paths = ['\u65e5\u672c.md', '\u4e2d\u56fd.md', 'a/\u65e5\u672c.md']
+    prefixes = {mdfilter.label_prefix(path) for path in paths}
+    assert len(prefixes) == len(paths)
+    assert all(re.fullmatch('[a-z0-9_]+', prefix) for prefix in prefixes)
+
+
+def run_filter(capfdbinary, monkeypatch, *args) -> tuple:
+    monkeypatch.setattr(sys, 'argv', ['mdfilter.py', *args])
+    assert mdfilter.main() == 0
+    sys.stdout.flush()
+    return tuple(s.decode('utf-8').replace('\r\n', '\n') for s in capfdbinary.readouterr())
+
+
+def test_the_filter_uses_a_longer_prefix_for_an_ambiguous_stem(tmp_path, monkeypatch, capfdbinary):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / 'lib').mkdir()
+    (tmp_path / 'lib' / 'README.md').write_text('# T\n\n## A\n', encoding='utf-8')
+    path = str(tmp_path / 'lib' / 'README.md')
+    assert run_filter(capfdbinary, monkeypatch, path)[0] == '# T\n\n## A {#readme_a}\n'
+    assert run_filter(capfdbinary, monkeypatch, 'guide', 'readme', path)[0] == '# T\n\n## A {#lib_readme_a}\n'
+
+
+@pytest.mark.parametrize(
+    'content,expected,has_warning',
+    [
+        (b'\xef\xbb\xbf# T\n\n## A\n', '# T\n\n## A {#x_a}\n', False),
+        (b'# T\n\ncaf\xe9\n', '# T\n\ncaf\N{REPLACEMENT CHARACTER}\n', True),
+    ],
+    ids=['byte order mark', 'latin-1'],
+)
+def test_the_encoding_of_the_filter_input(tmp_path, monkeypatch, capfdbinary, content, expected, has_warning):
+    path = tmp_path / 'x.md'
+    path.write_bytes(content)
+    warning = f'{path}:1: warning: the file is not valid utf-8\n' if has_warning else ''
+    assert run_filter(capfdbinary, monkeypatch, str(path)) == (expected, warning)

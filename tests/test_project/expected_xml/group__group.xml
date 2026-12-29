@@ -4,13 +4,14 @@
 		<compoundname>group</compoundname>
 		<title>A group.</title>
 		<sectiondef kind="define">
-			<memberdef kind="define" id="group__group_1gpoxyhash0" prot="public" static="no">
+			<memberdef kind="define" id="group__group_1KEK_IN_GROUP" prot="public" static="no">
 				<name>KEK_IN_GROUP</name>
-				<initializer>1</initializer><briefdescription>
+				<initializer>1</initializer>
+				<briefdescription>
 					<para>A macro inside a group. </para>
 				</briefdescription>
 				<detaileddescription>
-					<para>More info. See also <ref refid="code_8h_poxyhash1" kindref="member">KEK</ref>. </para>
+					<para>More info. See also <ref refid="code_8h_1KEK" kindref="member">KEK</ref>. </para>
 				</detaileddescription>
 				<inbodydescription></inbodydescription>
 				<location file="src/code.h" line="42" column="9" bodyfile="src/code.h" bodystart="42" bodyend="42"/>
@@ -18,5 +19,6 @@
 		</sectiondef>
 		<briefdescription></briefdescription>
 		<detaileddescription></detaileddescription>
+		<innerconcept refid="concepttest_1_1concept__3" prot="public">test::concept_3</innerconcept>
 	</compounddef>
 </doxygen>

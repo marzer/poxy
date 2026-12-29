@@ -8,6 +8,7 @@
 Constants for various key paths.
 """
 
+import os
 import tempfile
 from pathlib import Path
 
@@ -41,8 +42,9 @@ GENERATED = Path(PACKAGE, r'generated')
 FONTS = Path(GENERATED, r'fonts')
 """Directory containing all the self-hosted google fonts."""
 
-TEMP = Path(tempfile.gettempdir(), r'poxy')
-"""A global temp directory shared by all instances of poxy."""
+# all users of a posix machine have the same temp directory
+TEMP = Path(tempfile.gettempdir(), rf'poxy_{os.getuid()}' if hasattr(os, 'getuid') else r'poxy')
+"""A temp directory shared by all instances of poxy that a user runs."""
 
 BUG_REPORT_DIR = (TEMP / r'bug_report').resolve()
 """Directory used for assembling bug reports."""

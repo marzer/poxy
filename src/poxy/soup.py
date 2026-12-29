@@ -7,7 +7,7 @@
 Helpers for working with HTML using BeautifulSoup.
 """
 
-import typing
+import html
 from typing import Union
 
 import bs4
@@ -25,19 +25,6 @@ Node = Union[Tag, NavigableString]
 # =======================================================================================================================
 
 
-def find_parent(tag: Node, names, cutoff=None) -> typing.Optional[Tag]:
-    if not is_collection(names):
-        names = (names,)
-    parent = tag.parent
-    while parent is not None:
-        if cutoff is not None and parent is cutoff:
-            return None
-        if parent.name in names:
-            return parent
-        parent = parent.parent
-    return parent
-
-
 def destroy_node(node: Node):
     assert node is not None
     if isinstance(node, NavigableString):
@@ -51,43 +38,22 @@ def parse_html(source: str) -> bs4.BeautifulSoup:
     return bs4.BeautifulSoup(source, 'html5lib', store_line_numbers=False)
 
 
-def replace_tag(tag: Node, new_tag_str) -> list:
+def replace_tag(tag: Node, source: str) -> list:
+    """
+    Replaces a node with the nodes in some HTML, and returns them. Whitespace at the start of the HTML is dropped.
+    """
     assert tag.parent is not None
-    newTags = []
-    if new_tag_str:
-        body = parse_html(new_tag_str).body
-        if body is not None and len(body.contents) > 0:
-            newTags = [f for f in body.contents]
-            newTags = [f.extract() for f in newTags]
-            prev = tag
-            for newTag in newTags:
-                prev.insert_after(newTag)
-                prev = newTag
+    if '<' in source:
+        body = parse_html(source).body
+        assert body is not None
+        nodes = [node.extract() for node in list(body.contents)]
+    else:
+        text = html.unescape(source.lstrip())
+        nodes = [NavigableString(text)] if text else []
+    for node in nodes:
+        tag.insert_before(node)
     destroy_node(tag)
-    return newTags
-
-
-def shallow_search(starting_tag: Node, names, filter=None):
-    if isinstance(starting_tag, NavigableString):
-        return []
-
-    if not is_collection(names):
-        names = (names,)
-
-    if starting_tag.name in names:
-        if filter is None or filter(starting_tag):
-            return [starting_tag]
-
-    results = []
-    for tag in starting_tag.children:
-        if not isinstance(tag, Tag):
-            continue
-        if tag.name in names:
-            if filter is None or filter(tag):
-                results.append(tag)
-        else:
-            results = results + shallow_search(tag, names, filter)
-    return results
+    return nodes
 
 
 def find_tags(root: Tag, names, classes=None) -> list[Tag]:
@@ -104,19 +70,32 @@ def find_tags(root: Tag, names, classes=None) -> list[Tag]:
     return [tag for tag in tags if has_any_classes(tag, *classes)]
 
 
-def strings_outside(starting_node: Node, name: str) -> list[NavigableString]:
+CODE_TAGS = ('pre', 'code')
+
+
+def strings_outside(starting_node: Node, *names: str) -> list[NavigableString]:
     """
-    Returns the strings in a node, in document order, except for the ones inside a tag with the given name.
+    Returns the text in a node, in document order, except for the text inside tags with the given names. Comments,
+    scripts, stylesheets and SVGs are not text.
     """
+    names = (*names, 'script', 'style', 'svg')
     results = []
     pending: list[PageElement] = [starting_node]
     while pending:
         node = pending.pop()
-        if isinstance(node, NavigableString):
+        if isinstance(node, Tag):
+            if node.name not in names:
+                pending += reversed(node.contents)
+        elif type(node) is NavigableString:
             results.append(node)
-        elif isinstance(node, Tag) and node.name != name:
-            pending += reversed(node.contents)
     return results
+
+
+def prose_strings(starting_node: Node) -> list[NavigableString]:
+    """
+    Returns the text in a node that is not code, in document order.
+    """
+    return strings_outside(starting_node, *CODE_TAGS)
 
 
 def add_class(tag: Tag, classes) -> bool:
@@ -232,11 +211,7 @@ class HTMLDocument:
     def new_tag(self, tag_name, parent=None, string=None, class_=None, index=None, before=None, after=None, **kwargs):
         tag = self.__doc.new_tag(tag_name, **kwargs)
         if string is not None:
-            if tag.string is not None:
-                # stubs type Tag.string as str, but it is really a NavigableString at runtime
-                typing.cast(NavigableString, tag.string).replace_with(string)
-            else:
-                tag.string = NavigableString(string)
+            tag.string = string
         if class_ is not None:
             tag['class'] = class_
         if before is not None:

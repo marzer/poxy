@@ -1,0 +1,138 @@
+/*
+	The variables that m.css expects its theme to define, in terms of the palette in poxy-theme-****.css.
+*/
+
+:root {
+	/* text */
+	--font: "Source Sans Pro", sans-serif;
+	--code-font: "Consolas", "Source Code Pro", monospace;
+	--font-size: 17px;
+	--code-font-size: 0.9em; /* em, so it follows the text around it */
+	--line-height: 1.65;
+	--paragraph-indent: 0rem;
+	--paragraph-align: left;
+	--link-decoration: underline;
+	--link-decoration-nav: none;
+	--link-decoration-heading: none;
+	--nav-brand-case: none;
+	--nav-menu-case: none;
+	--nav-heading-case: none;
+	--nav-categories-case: none;
+	--landing-header-case: none;
+	--heading-font-weight: 600;
+
+	/* shapes */
+	--border-radius: 0.5rem;
+	--header-border-width: 0;
+
+	/* basics */
+	--color: var(--poxy-text-color);
+	--line-color: var(--poxy-border-color);
+	--link-color: var(--poxy-accent-color);
+	--link-active-color: var(--poxy-accent-active-color);
+	--mark-color: var(--poxy-strong-text-color);
+	--mark-background-color: color-mix(in oklab, var(--warning-color) 35%, transparent);
+	--button-background-color: var(--poxy-surface-2);
+
+	/* code */
+	--code-color: var(--poxy-text-color);
+	--code-background-color: var(--poxy-surface-1);
+	--code-note-background-color: var(--code-background-color);
+	--code-inverted-color: var(--code-color);
+	--console-color: #fcfcfc;
+	--console-background-color: #1a1c1d;
+	--console-inverted-color: var(--console-color);
+
+	/* header */
+	--header-color: var(--poxy-text-color);
+	--header-breadcrumb-color: var(--dim-color);
+	--header-background-color: var(--background-color);
+	--header-background-color-landing: color-mix(in oklab, var(--background-color) 75%, transparent);
+	--header-background-color-jumbo: color-mix(in oklab, var(--background-color) 25%, transparent);
+	--header-link-color: var(--dim-color);
+	--header-link-active-color: var(--poxy-strong-text-color);
+	--header-link-current-color: var(--poxy-accent-color);
+	--header-link-active-background-color: var(--poxy-surface-2);
+	--header-link-active-background-color-semi: color-mix(in oklab, var(--poxy-surface-2) 50%, transparent);
+
+	/* footer */
+	--footer-font-size: 0.85rem;
+	--footer-color: var(--dim-color);
+	--footer-background-color: transparent;
+	--footer-link-color: var(--dim-color);
+	--footer-link-active-color: var(--poxy-strong-text-color);
+
+	/* cover image */
+	--cover-image-background-color: #0f1217;
+
+	/* search */
+	--search-overlay-color: color-mix(in srgb, var(--poxy-overlay-color) var(--poxy-overlay-opacity), transparent);
+	--search-background-color: var(--poxy-raised-color);
+
+	/* article */
+	--article-header-color: var(--poxy-text-color);
+	--article-footer-color: var(--dim-color);
+	--article-heading-color: var(--poxy-accent-color);
+	--article-heading-active-color: var(--poxy-accent-color);
+
+	/* right navigation panel */
+	--navpanel-link-color: var(--dim-color);
+	--navpanel-link-active-color: var(--poxy-accent-color);
+
+	/* plots */
+	--plot-background-color: var(--poxy-surface-2);
+	--plot-error-color: var(--poxy-strong-text-color);
+
+	/* coloured components */
+	--default-color: var(--poxy-text-color);
+	--default-link-active-color: var(--poxy-accent-active-color);
+	--default-filled-color: var(--poxy-text-color);
+	--default-filled-background-color: var(--poxy-surface-2);
+	--default-filled-link-color: var(--link-color);
+	--default-filled-link-active-color: var(--link-active-color);
+
+	--primary-color: var(--poxy-accent-color);
+	--primary-link-active-color: var(--poxy-accent-active-color);
+	--primary-filled-color: var(--poxy-text-color);
+	--primary-filled-background-color: color-mix(in oklab, var(--primary-color) var(--poxy-fill), var(--background-color));
+	--primary-filled-link-color: var(--primary-color);
+	--primary-filled-link-active-color: var(--poxy-strong-text-color);
+
+	--success-link-active-color: var(--poxy-strong-text-color);
+	--success-filled-color: var(--poxy-text-color);
+	--success-filled-background-color: color-mix(in oklab, var(--success-color) var(--poxy-fill), var(--background-color));
+	--success-filled-link-color: var(--success-color);
+	--success-filled-link-active-color: var(--poxy-strong-text-color);
+
+	--warning-link-active-color: var(--poxy-strong-text-color);
+	--warning-filled-color: var(--poxy-text-color);
+	--warning-filled-background-color: color-mix(in oklab, var(--warning-color) var(--poxy-fill), var(--background-color));
+	--warning-filled-link-color: var(--warning-color);
+	--warning-filled-link-active-color: var(--poxy-strong-text-color);
+
+	--danger-link-active-color: var(--poxy-strong-text-color);
+	--danger-filled-color: var(--poxy-text-color);
+	--danger-filled-background-color: color-mix(in oklab, var(--danger-color) var(--poxy-fill), var(--background-color));
+	--danger-filled-link-color: var(--danger-color);
+	--danger-filled-link-active-color: var(--poxy-strong-text-color);
+
+	--info-link-active-color: var(--poxy-strong-text-color);
+	--info-filled-color: var(--poxy-text-color);
+	--info-filled-background-color: color-mix(in oklab, var(--info-color) var(--poxy-fill), var(--background-color));
+	--info-filled-link-color: var(--info-color);
+	--info-filled-link-active-color: var(--poxy-strong-text-color);
+
+	--special-link-active-color: var(--poxy-strong-text-color);
+	--special-filled-color: var(--poxy-text-color);
+	--special-filled-background-color: color-mix(in oklab, var(--special-color) var(--poxy-fill), var(--background-color));
+	--special-filled-link-color: var(--special-color);
+	--special-filled-link-active-color: var(--poxy-strong-text-color);
+
+	--dim-link-color: var(--poxy-text-color);
+	--dim-link-active-color: var(--poxy-accent-color);
+	--dim-filled-color: var(--dim-color);
+	--dim-filled-background-color: var(--poxy-surface-1);
+	--dim-filled-link-color: var(--poxy-text-color);
+	--dim-filled-link-active-color: var(--poxy-accent-color);
+	--dim-button-active-color: var(--poxy-text-color);
+}

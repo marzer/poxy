@@ -20,10 +20,7 @@ from subprocess import CompletedProcess
 
 from misk import *
 
-try:
-    import tomllib as toml  # 3.11+ (PEP 680)
-except ImportError:
-    import tomli as toml  # pyright: ignore[reportMissingImports]  # only installed on <3.11
+from poxy.utils import toml
 
 TESTS_ROOT = Path(__file__).parent.resolve()
 REPO_ROOT = TESTS_ROOT.parent
@@ -49,7 +46,7 @@ def run_poxy(dir=None, *args, check=True) -> CompletedProcess:
 
 
 def make_context(dir, config="name = 'p'\n", **kwargs):
-    """a Context for a poxy.toml written to dir. doxygen must be available, but it is not run."""
+    """a Context for a poxy.toml written to dir."""
     from poxy.project import Context
 
     dir = coerce_path(dir)
@@ -104,6 +101,7 @@ def sanitize(text: str) -> str:
     # asset references -> point at the editable source tree (so the goldens validate against live assets)
     text = text.replace('href="poxy/poxy.css"', 'href="../../../src/poxy/css/poxy.css"')
     text = text.replace('src="poxy/poxy.js"', 'src="../../../src/poxy/js/poxy.js"')
+    text = text.replace('src="poxy/poxy-page.js"', 'src="../../../src/poxy/js/poxy-page.js"')
     text = text.replace('src="search-v2.js"', 'src="../../../src/poxy/mcss/documentation/search.js"')
     # poxy + doxygen versions
     text = re.sub(r'Poxy v[0-9]+[.][0-9]+[.][0-9]+', 'Poxy v0.0.0', text)
@@ -115,20 +113,8 @@ def sanitize(text: str) -> str:
     text = re.sub(
         r'external="[^"]*cppreference-doxygen-web\.tag\.xml"', 'external="cppreference-doxygen-web.tag.xml"', text
     )
-    # doxygen member-anchor and directory ids are version-dependent MD5 hashes (the hashing changed
-    # between releases), so poxy cannot reproduce a foreign version's value. normalise each distinct hash
-    # to a deterministic placeholder by order of first appearance: pure hash-value differences disappear,
-    # but a residual ordering difference still diverges (correctly - that is a real normalisation gap).
-    # NB the unused graph subsystem is intended to replace these with poxy's own stable ids eventually.
-    hash_ids = {}
-
-    def _hash_placeholder(m) -> str:
-        h = m.group(0)
-        if h not in hash_ids:
-            hash_ids[h] = rf'poxyhash{len(hash_ids)}'
-        return hash_ids[h]
-
-    text = re.sub(r'[0-9a-f]{32,}', _hash_placeholder, text)
+    # the hashes from doxygen are different in each version
+    text = re.sub(r'<span class="poxy-old-anchor" id="\w+"></span>', '', text)
     return text
 
 
@@ -154,8 +140,6 @@ def produce_outputs(project_dir, config: dict, work_dir, *extra_args) -> dict:
     output_html = bool(cfg(config, ('html', 'enabled'), True))
     output_xml = bool(cfg(config, ('xml', 'enabled'), False))
     args = ['--noassets', f'--{"" if output_html else "no-"}html', f'--{"" if output_xml else "no-"}xml', *extra_args]
-    if bool(cfg(config, ('xml', 'v2'), False)):
-        args.append('--xml-v2')
 
     run_poxy(work_dir, *args)
 

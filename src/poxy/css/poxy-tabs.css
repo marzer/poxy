@@ -25,23 +25,22 @@
 /* the clickable tab buttons, all lifted into a single row in source order */
 .poxy-tabs > .poxy-tab-label {
 	order: -1;
+	position: relative;
+	z-index: 1;
 	cursor: pointer;
 	user-select: none;
 	padding: 0.3rem 0.9rem;
-	font-weight: bold;
-	color: var(--color);
-	opacity: 0.65;
+	font-weight: 600;
+	color: var(--dim-color);
 	border-bottom: 2px solid transparent;
 }
 
 .poxy-tabs > .poxy-tab-label:hover {
-	opacity: 1;
-	color: var(--link-color);
+	color: var(--poxy-strong-text-color);
 }
 
 /* the active tab gets an accent underline */
 .poxy-tabs > .poxy-tab-radio:checked + .poxy-tab-label {
-	opacity: 1;
 	color: var(--link-color);
 	border-bottom-color: var(--link-color);
 }

@@ -24,6 +24,11 @@ from misk import *
 
 from . import paths  # noqa: F401  (re-exported transitively via 'from .utils import *')
 
+if sys.version_info >= (3, 11):
+    import tomllib as toml  # noqa: F401  (re-exported transitively via 'from .utils import *')
+else:
+    import tomli as toml  # pyright: ignore[reportMissingImports]  # noqa: F401
+
 # =======================================================================================================================
 # FUNCTIONS
 # =======================================================================================================================
@@ -189,22 +194,20 @@ def filter_filenames(files, include, exclude):
 DOWNLOAD_HEADERS = {r'User-Agent': r'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:104.0) Gecko/20100101 Firefox/104.0'}
 
 
-def download_text(uri: str, timeout=10, encoding='utf-8') -> str:
-    assert uri is not None
-    global DOWNLOAD_HEADERS
-    response = requests.get(str(uri), headers=DOWNLOAD_HEADERS, timeout=timeout, stream=False, allow_redirects=True)
+def http_get(uri: str, headers=DOWNLOAD_HEADERS, timeout=10):
+    response = requests.get(uri, headers=headers, timeout=timeout)
     response.raise_for_status()
-    if encoding is not None:
-        response.encoding = encoding
+    return response
+
+
+def download_text(uri: str, timeout=10) -> str:
+    response = http_get(uri, timeout=timeout)
+    response.encoding = 'utf-8'
     return response.text
 
 
 def download_binary(uri: str, timeout=10) -> bytes:
-    assert uri is not None
-    global DOWNLOAD_HEADERS
-    response = requests.get(str(uri), headers=DOWNLOAD_HEADERS, timeout=timeout, stream=False, allow_redirects=True)
-    response.raise_for_status()
-    return response.content
+    return http_get(uri, timeout=timeout).content
 
 
 # github:// sources let a tagfile be fetched from a private repo's gh-pages branch via the authenticated API
@@ -235,9 +238,7 @@ def github_api_get(url: str, token: typing.Optional[str], accept=r'application/v
     headers = {r'Accept': accept, r'X-GitHub-Api-Version': r'2022-11-28'}
     if token:
         headers[r'Authorization'] = rf'Bearer {token}'
-    response = requests.get(url, headers=headers, timeout=timeout, allow_redirects=True)
-    response.raise_for_status()
-    return response
+    return http_get(url, headers, timeout)
 
 
 def tail(s: str, split: str) -> str:
@@ -258,12 +259,13 @@ def remove_duplicates(vals: list) -> list:
     return new_vals
 
 
-def temp_dir_name_for(input) -> str:
-    """A directory name for a path: the end of the path for readability, and a hash because different paths
-    can have the same readable part."""
-    path = str(input).rstrip(r'\/')
-    readable = re.sub(r'[^a-zA-Z0-9.]+', r'_', path)[-60:].strip(r'_.')
-    return rf'{readable}_{sha1(path if paths.CASE_SENSITIVE else path.upper())[:8]}'
+def temp_dir_name_for(*inputs) -> str:
+    """A directory name for one or more paths: the end of the first path for readability, and a hash because
+    different paths can have the same readable part."""
+    names = [str(path).rstrip(r'\/') for path in inputs]
+    readable = re.sub(r'[^a-zA-Z0-9.]+', r'_', names[0])[-60:].strip(r'_.')
+    key = '\n'.join(names)
+    return rf'{readable}_{sha1(key if paths.CASE_SENSITIVE else key.upper())[:8]}'
 
 
 # =======================================================================================================================
@@ -315,22 +317,3 @@ class WarningTreatedAsError(Error):
     """Raised when a warning is generated and the user has chosen to treat warnings as errors."""
 
     pass
-
-
-# =======================================================================================================================
-# Defer (baby's first RAII)
-# =======================================================================================================================
-
-
-class Defer:
-    def __init__(self, callable, *args, **kwargs):
-        self.__callable = callable
-        self.__args = args
-        self.__kwargs = kwargs
-
-    def __enter__(self):
-        return self
-
-    def __exit__(self, type, value, traceback):
-        if self.__callable is not None:
-            self.__callable(*self.__args, **self.__kwargs)

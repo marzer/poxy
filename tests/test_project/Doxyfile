@@ -1,3 +1,0 @@
-PROJECT_NAME = "Test!"
-PROJECT_BRIEF = "A C++ Project"
-INPUT = "./src"

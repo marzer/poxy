@@ -1,3 +1,4 @@
+{% from 'template-params.html' import template_params, parent_template_params %}
           <section class="m-doc-details" id="{{ var.id }}"><div>
             <h3>
               {% if compound.templates != None or var.templates != None  %}
@@ -6,15 +7,13 @@
               {% endif %}
               <div class="m-doc-template">
                 {% if compound.templates != None %}
-                {% set j = joiner(', ') %}
-                <span class="m-doc-template-parent">template&nbsp;&lt;<span class="m-doc-template-params{% if compound.templates|length >= 3 %} m-doc-template-long{% endif %}">{% for t in compound.templates %}{{ j() }}<span class="m-doc-template-param">{{ t.type }} {% if t.name %}{{ t.name }}{% else %}_{{ loop.index }}{% endif %}</span>{% endfor %}</span>&gt;</span>
+                <span class="m-doc-template-parent">{{ parent_template_params(compound.templates) }}</span>
                 {% endif %}
                 {% if compound.templates != None and var.templates != None %}
                 <br>
                 {% endif %}
                 {% if var.templates != None %}
-                {% set j = joiner(', ') %}
-                template&nbsp;&lt;<span class="m-doc-template-params{% if var.templates|length >= 3 %} m-doc-template-long{% endif %}">{% for t in var.templates %}{{ j() }}<span class="m-doc-template-param">{{ t.type }}{% if t.name %} {{ t.name }}{% endif %}{% if t.default %} = {{ t.default }}{% endif %}</span>{% endfor %}</span>&gt;
+                {{ template_params(var.templates) }}
                 {% endif %}
               </div>
               {% endif %}

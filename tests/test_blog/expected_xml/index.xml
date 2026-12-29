@@ -2,7 +2,7 @@
 <doxygenindex xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="index.xsd" version="0.0.0" xml:lang="en-US">
 	<compound refid="structwidget" kind="struct">
 		<name>widget</name>
-		<member refid="structwidget_poxyhash0" kind="variable">
+		<member refid="structwidget_1value" kind="variable">
 			<name>value</name>
 		</member>
 	</compound>
@@ -36,7 +36,7 @@
 	<compound refid="blog_tags" kind="page">
 		<name>blog_tags</name>
 	</compound>
-	<compound refid="dir_poxyhash1" kind="dir">
+	<compound refid="dir_src" kind="dir">
 		<name>src</name>
 	</compound>
 </doxygenindex>

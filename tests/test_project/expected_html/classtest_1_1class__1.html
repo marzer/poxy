@@ -1,13 +1,16 @@
 <!DOCTYPE html>
-<html lang="en"><head>
+<html class="poxy-theme-dark" lang="en"><head>
   <meta charset="utf-8"/>
   <title>test::class_1 class | Test! A C++ Project</title>
   <link href="favicon-dark.png" rel="icon" type="image/png"/>
   <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-  <meta content="#22272e" name="theme-color"/>
+  <meta content="#2f363e" name="theme-color"/>
   <link href="../../../src/poxy/css/poxy.css" referrerpolicy="no-referrer" rel="stylesheet"/>
   <script src="../../../src/poxy/js/poxy.js"></script>
+  <script defer="" src="../../../src/poxy/js/poxy-page.js"></script>
+  <script src="poxy/navigation.js"></script>
   <script>initialize_theme("dark");</script>
+  <script type="speculationrules">{"prefetch": [{"where": {"href_matches": "./*.html"}, "eagerness": "moderate"}]}</script>
   <meta content="Test!" name="twitter:title"/>
   <meta content="Test!" property="og:title"/>
   <meta content="Test!" itemprop="name"/>
@@ -19,8 +22,8 @@
   <meta content="Poxy v0.0.0" name="generator"/>
   <meta content="strict-origin-when-cross-origin" name="referrer"/>
 </head>
-<body class="poxy-has-toc">
-<header><nav id="navigation">
+<body class="poxy-has-toc"><a class="poxy-skip-link" href="#poxy-content">Skip to content</a>
+<header><nav aria-label="Main" id="navigation">
   <div class="m-container">
     <div class="m-row">
       <a class="m-col-t-8 m-col-m-none m-left-m" href="index.html" id="m-navbar-brand">Test! <span class="m-thin">A C++ Project</span></a>
@@ -46,14 +49,14 @@
             <li><a class="poxy-icon theme" href="javascript:void(null);" id="poxy-theme-switch" onclick="toggle_theme(); return false;" role="button" title="Toggle dark and light themes"><svg id="poxy-theme-switch-img" version="1.1" viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg"><circle cx="185.6708" cy="183.8122" fill="currentColor" r="65.625"></circle><path d="M185.6708,87.5622a13.1256,13.1256,0,0,0,13.125-13.125V52.5622a13.125,13.125,0,1,0-26.25,0v21.875A13.1257,13.1257,0,0,0,185.6708,87.5622Z" fill="currentColor"></path><path d="M99.051,115.7519a13.1236,13.1236,0,1,0,18.56-18.56L102.1442,81.726a13.1236,13.1236,0,0,0-18.5595,18.56Z" fill="currentColor"></path><path d="M89.4208,183.8122a13.1257,13.1257,0,0,0-13.125-13.125H54.4208a13.125,13.125,0,0,0,0,26.25h21.875A13.1256,13.1256,0,0,0,89.4208,183.8122Z" fill="currentColor"></path><path d="M99.051,251.8725,83.5847,267.3431a13.1236,13.1236,0,1,0,18.56,18.56l15.4663-15.4706a13.1236,13.1236,0,1,0-18.5595-18.56Z" fill="currentColor"></path><path d="M185.6708,280.0622a13.1258,13.1258,0,0,0-13.125,13.125v21.875a13.125,13.125,0,0,0,26.25,0v-21.875A13.1257,13.1257,0,0,0,185.6708,280.0622Z" fill="currentColor"></path><path d="M272.2907,251.8725a13.1236,13.1236,0,1,0-18.56,18.56l15.4663,15.4706a13.1236,13.1236,0,1,0,18.56-18.56Z" fill="currentColor"></path><path d="M330.0458,183.8122a13.1257,13.1257,0,0,0-13.125-13.125h-21.875a13.125,13.125,0,0,0,0,26.25h21.875A13.1256,13.1256,0,0,0,330.0458,183.8122Z" fill="currentColor"></path><path d="M263.0109,119.5971a13.0824,13.0824,0,0,0,9.28-3.8452l15.4663-15.4663a13.1236,13.1236,0,1,0-18.56-18.56L253.7312,97.1923a13.125,13.125,0,0,0,9.28,22.4048Z" fill="currentColor"></path><path d="M456.9379,401.6714a63.97,63.97,0,0,1-14.9963,7.2055c-19.6448,6.5283-41.8787,2.9566-58.1439-9.8523a68.9311,68.9311,0,0,1-10.835-10.8339c-12.8088-16.2663-16.3806-38.5-9.8523-58.1471a63.8444,63.8444,0,0,1,7.2077-14.9931,8.8036,8.8036,0,0,0-10.1172-13.3034,87.5188,87.5188,0,1,0,110.0372,110.04A8.8,8.8,0,0,0,456.9379,401.6714Z" fill="currentColor"></path></svg></a></li>
             <li class="m-show-m"><a class="m-doc-search-icon" href="#search" onclick="return showSearch()" title="Search"><svg style="height: 0.9rem;" viewBox="0 0 16 16">
               <use href="#m-doc-search-icon-path"></use>
-            </svg></a></li>
+            </svg><span class="poxy-search-label">Search</span><kbd>Ctrl K</kbd></a></li>
           </ol>
         </div>
       </div>
     </div>
   </div>
-</nav></header>
-<main><article>
+</nav></header><nav aria-label="Site" hidden="" id="poxy-sidebar"></nav><script>install_sidebar();</script>
+<main id="poxy-content"><article>
   <div class="m-container m-container-inflatable">
     <div class="m-row">
       <div class="m-col-l-10 m-push-l-1">
@@ -62,8 +65,8 @@
           <div class="m-doc-include m-code m-inverted m-text-right"><span class="cp">#include</span> <a class="cpf" href="code_8h.html">&lt;src/code.h&gt;</a></div>
         </h1>
         <p>A class.</p>
-        <nav class="m-block m-default poxy-toc" id="poxy-toc">
-          <h3>Contents</h3>
+        <nav aria-label="Contents" class="m-block m-default poxy-toc" id="poxy-toc">
+          <h3 aria-level="2">Contents</h3>
           <ul>
             <li>
               Reference
@@ -88,7 +91,7 @@
           <h2><a href="#pub-types">Public types</a></h2>
           <dl class="m-doc">
             <dt>
-              using <a class="m-doc" href="#poxyhash0">public_typedef</a> = int
+              using <a class="m-doc" href="#public_typedef">public_typedef</a> = int
             </dt>
             <dd>A public typedef.</dd>
           </dl>
@@ -97,7 +100,7 @@
           <h2><a href="#pub-static-attribs">Public static variables</a></h2>
           <dl class="m-doc">
             <dt>
-              static <a class="m-doc-external poxy-cppreference poxy-external" href="http://en.cppreference.com/w/cpp/types/byte.html" target="_blank">std::<wbr/>byte</a> <a class="m-doc" href="#poxyhash1">public_static_variable</a> <span class="m-label m-flat m-primary">constexpr</span>
+              static <a class="m-doc-external poxy-cppreference poxy-external" href="http://en.cppreference.com/w/cpp/types/byte.html" target="_blank">std::<wbr/>byte</a> <a class="m-doc" href="#public_static_variable">public_static_variable</a> <span class="m-label m-flat m-primary">constexpr</span>
             </dt>
             <dd>A public static variable.</dd>
           </dl>
@@ -106,7 +109,7 @@
           <h2><a href="#pub-static-methods">Public static functions</a></h2>
           <dl class="m-doc">
             <dt>
-              <span class="m-doc-wrap-bumper">static auto <a class="m-doc" href="#poxyhash2">public_static_function</a>(</span><span class="m-doc-wrap">) →  <a class="m-doc" href="structtest_1_1struct__1.html">struct_<wbr/>1</a> <span class="m-label m-flat m-primary">constexpr</span></span>
+              <span class="m-doc-wrap-bumper">static auto <a class="m-doc" href="#public_static_function">public_static_function</a>(</span><span class="m-doc-wrap">) → <a class="m-doc" href="structtest_1_1struct__1.html">struct_<wbr/>1</a> <span class="m-label m-flat m-primary">constexpr</span></span>
             </dt>
             <dd>A public static function.</dd>
           </dl>
@@ -115,7 +118,7 @@
           <h2><a href="#pub-methods">Public functions</a></h2>
           <dl class="m-doc">
             <dt>
-              <span class="m-doc-wrap-bumper">auto <a class="m-doc" href="#poxyhash3">public_function</a>(</span><span class="m-doc-wrap">) →  bool</span>
+              <span class="m-doc-wrap-bumper">auto <a class="m-doc" href="#public_function">public_function</a>(</span><span class="m-doc-wrap">) → bool</span>
             </dt>
             <dd>A public function.</dd>
           </dl>
@@ -124,7 +127,7 @@
           <h2><a href="#pub-attribs">Public variables</a></h2>
           <dl class="m-doc">
             <dt>
-              bool <a class="m-doc" href="#poxyhash4">public_variable</a>
+              bool <a class="m-doc" href="#public_variable">public_variable</a>
             </dt>
             <dd>A public variable.</dd>
           </dl>
@@ -133,7 +136,7 @@
           <h2><a href="#pro-types">Protected types</a></h2>
           <dl class="m-doc">
             <dt>
-              using <a class="m-doc" href="#poxyhash5">protected_typedef</a> = int
+              using <a class="m-doc" href="#protected_typedef">protected_typedef</a> = int
             </dt>
             <dd>A protected typedef.</dd>
           </dl>
@@ -142,7 +145,7 @@
           <h2><a href="#pro-static-methods">Protected static functions</a></h2>
           <dl class="m-doc">
             <dt>
-              <span class="m-doc-wrap-bumper">static auto <a class="m-doc" href="#poxyhash6">protected_static_function</a>(</span><span class="m-doc-wrap">) →  bool <span class="m-label m-flat m-primary">constexpr</span></span>
+              <span class="m-doc-wrap-bumper">static auto <a class="m-doc" href="#protected_static_function">protected_static_function</a>(</span><span class="m-doc-wrap">) → bool <span class="m-label m-flat m-primary">constexpr</span></span>
             </dt>
             <dd>A protected static function.</dd>
           </dl>
@@ -151,7 +154,7 @@
           <h2><a href="#pro-methods">Protected functions</a></h2>
           <dl class="m-doc">
             <dt>
-              <span class="m-doc-wrap-bumper">auto <a class="m-doc" href="#poxyhash7">protected_function</a>(</span><span class="m-doc-wrap">) →  bool</span>
+              <span class="m-doc-wrap-bumper">auto <a class="m-doc" href="#protected_function">protected_function</a>(</span><span class="m-doc-wrap">) → bool</span>
             </dt>
             <dd>A protected function.</dd>
           </dl>
@@ -160,7 +163,7 @@
           <h2><a href="#pro-static-attribs">Protected static variables</a></h2>
           <dl class="m-doc">
             <dt>
-              static bool <a class="m-doc" href="#poxyhash8">protected_static_variable</a> <span class="m-label m-flat m-primary">constexpr</span>
+              static bool <a class="m-doc" href="#protected_static_variable">protected_static_variable</a> <span class="m-label m-flat m-primary">constexpr</span>
             </dt>
             <dd>A protected static variable.</dd>
           </dl>
@@ -169,7 +172,7 @@
           <h2><a href="#pro-attribs">Protected variables</a></h2>
           <dl class="m-doc">
             <dt>
-              bool <a class="m-doc" href="#poxyhash9">protected_variable</a>
+              bool <a class="m-doc" href="#protected_variable">protected_variable</a>
             </dt>
             <dd>A protected variable.</dd>
           </dl>
@@ -178,27 +181,27 @@
           <h2><a href="#friends">Friends</a></h2>
           <dl class="m-doc">
             <dt>
-              <span class="m-doc-wrap-bumper">void <a class="m-doc" href="#poxyhash10">a_friend_function</a>(</span><span class="m-doc-wrap">)</span>
+              <span class="m-doc-wrap-bumper">void <a class="m-doc" href="#a_friend_function">a_friend_function</a>(</span><span class="m-doc-wrap">)</span>
             </dt>
             <dd>A function that appears as a friend to a <a class="m-doc" href="classtest_1_1class__1.html">test::<wbr/>class_1</a>.</dd>
             <dt>
-              <span class="m-doc-wrap-bumper">void <a class="m-doc" href="#poxyhash11">another_friend_function</a>(</span><span class="m-doc-wrap">)</span>
+              <span class="m-doc-wrap-bumper">void <a class="m-doc" href="#another_friend_function">another_friend_function</a>(</span><span class="m-doc-wrap">)</span>
             </dt>
             <dd>A friend function defined entirely in a class.</dd>
           </dl>
         </section>
         <section>
           <h2>Typedef documentation</h2>
-          <section class="m-doc-details" id="poxyhash0"><div>
+          <section class="m-doc-details" id="public_typedef"><div>
             <h3>
-              using <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span><a class="m-doc-self" href="#poxyhash0">public_typedef</a> = int
+              using <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span><a class="m-doc-self" href="#public_typedef">public_typedef</a> = int
             </h3>
             <p>A public typedef.</p>
 <p>More info.</p>
           </div></section>
-          <section class="m-doc-details" id="poxyhash5"><div>
+          <section class="m-doc-details" id="protected_typedef"><div>
             <h3>
-              using <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span><a class="m-doc-self" href="#poxyhash5">protected_typedef</a> = int <span class="m-label m-warning">protected</span>
+              using <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span><a class="m-doc-self" href="#protected_typedef">protected_typedef</a> = int <span class="m-label m-warning">protected</span>
             </h3>
             <p>A protected typedef.</p>
 <p>More info.</p>
@@ -206,44 +209,44 @@
         </section>
         <section>
           <h2>Function documentation</h2>
-          <section class="m-doc-details" id="poxyhash2"><div>
+          <section class="m-doc-details" id="public_static_function"><div>
             <h3>
-              <span class="m-doc-wrap-bumper">static <a class="m-doc" href="structtest_1_1struct__1.html">struct_<wbr/>1</a> <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span></span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a class="m-doc-self" href="#poxyhash2">public_static_function</a>(</span><span class="m-doc-wrap">) <span class="m-label m-primary">constexpr</span></span></span>
+              <span class="m-doc-wrap-bumper">static <a class="m-doc" href="structtest_1_1struct__1.html">struct_<wbr/>1</a> <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span></span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a class="m-doc-self" href="#public_static_function">public_static_function</a>(</span><span class="m-doc-wrap">) <span class="m-label m-primary">constexpr</span></span></span>
             </h3>
             <p>A public static function.</p>
 <p>More info.</p>
           </div></section>
-          <section class="m-doc-details" id="poxyhash3"><div>
+          <section class="m-doc-details" id="public_function"><div>
             <h3>
-              <span class="m-doc-wrap-bumper">bool <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span></span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a class="m-doc-self" href="#poxyhash3">public_function</a>(</span><span class="m-doc-wrap">)</span></span>
+              <span class="m-doc-wrap-bumper">bool <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span></span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a class="m-doc-self" href="#public_function">public_function</a>(</span><span class="m-doc-wrap">)</span></span>
             </h3>
             <p>A public function.</p>
 <p>More info.</p>
           </div></section>
-          <section class="m-doc-details" id="poxyhash6"><div>
+          <section class="m-doc-details" id="protected_static_function"><div>
             <h3>
-              <span class="m-doc-wrap-bumper">static bool <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span></span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a class="m-doc-self" href="#poxyhash6">protected_static_function</a>(</span><span class="m-doc-wrap">) <span class="m-label m-warning">protected</span> <span class="m-label m-primary">constexpr</span></span></span>
+              <span class="m-doc-wrap-bumper">static bool <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span></span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a class="m-doc-self" href="#protected_static_function">protected_static_function</a>(</span><span class="m-doc-wrap">) <span class="m-label m-warning">protected</span> <span class="m-label m-primary">constexpr</span></span></span>
             </h3>
             <p>A protected static function.</p>
 <p>More info.</p>
           </div></section>
-          <section class="m-doc-details" id="poxyhash7"><div>
+          <section class="m-doc-details" id="protected_function"><div>
             <h3>
-              <span class="m-doc-wrap-bumper">bool <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span></span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a class="m-doc-self" href="#poxyhash7">protected_function</a>(</span><span class="m-doc-wrap">) <span class="m-label m-warning">protected</span></span></span>
+              <span class="m-doc-wrap-bumper">bool <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span></span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a class="m-doc-self" href="#protected_function">protected_function</a>(</span><span class="m-doc-wrap">) <span class="m-label m-warning">protected</span></span></span>
             </h3>
             <p>A protected function.</p>
 <p>More info.</p>
           </div></section>
-          <section class="m-doc-details" id="poxyhash10"><div>
+          <section class="m-doc-details" id="a_friend_function"><div>
             <h3>
-              <span class="m-doc-wrap-bumper">void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a class="m-doc-self" href="#poxyhash10">a_friend_function</a>(</span><span class="m-doc-wrap">)</span></span>
+              <span class="m-doc-wrap-bumper">void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a class="m-doc-self" href="#a_friend_function">a_friend_function</a>(</span><span class="m-doc-wrap">)</span></span>
             </h3>
             <p>A function that appears as a friend to a <a class="m-doc" href="classtest_1_1class__1.html">test::<wbr/>class_1</a>.</p>
 <p>More info.</p>
           </div></section>
-          <section class="m-doc-details" id="poxyhash11"><div>
+          <section class="m-doc-details" id="another_friend_function"><div>
             <h3>
-              <span class="m-doc-wrap-bumper">void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a class="m-doc-self" href="#poxyhash11">another_friend_function</a>(</span><span class="m-doc-wrap">)</span></span>
+              <span class="m-doc-wrap-bumper">void </span><span class="m-doc-wrap"><span class="m-doc-wrap-bumper"><a class="m-doc-self" href="#another_friend_function">another_friend_function</a>(</span><span class="m-doc-wrap">)</span></span>
             </h3>
             <p>A friend function defined entirely in a class.</p>
 <p>More info.</p>
@@ -251,30 +254,30 @@
         </section>
         <section>
           <h2>Variable documentation</h2>
-          <section class="m-doc-details" id="poxyhash1"><div>
+          <section class="m-doc-details" id="public_static_variable"><div>
             <h3>
-              static <a class="m-doc-external poxy-cppreference poxy-external" href="http://en.cppreference.com/w/cpp/types/byte.html" target="_blank">std::<wbr/>byte</a> <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span><a class="m-doc-self" href="#poxyhash1">public_static_variable</a> <span class="m-label m-primary">constexpr</span>
+              static <a class="m-doc-external poxy-cppreference poxy-external" href="http://en.cppreference.com/w/cpp/types/byte.html" target="_blank">std::<wbr/>byte</a> <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span><a class="m-doc-self" href="#public_static_variable">public_static_variable</a> <span class="m-label m-primary">constexpr</span>
             </h3>
             <p>A public static variable.</p>
 <p>More info.</p>
           </div></section>
-          <section class="m-doc-details" id="poxyhash4"><div>
+          <section class="m-doc-details" id="public_variable"><div>
             <h3>
-              bool <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span><a class="m-doc-self" href="#poxyhash4">public_variable</a>
+              bool <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span><a class="m-doc-self" href="#public_variable">public_variable</a>
             </h3>
             <p>A public variable.</p>
 <p>More info.</p>
           </div></section>
-          <section class="m-doc-details" id="poxyhash8"><div>
+          <section class="m-doc-details" id="protected_static_variable"><div>
             <h3>
-              static bool <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span><a class="m-doc-self" href="#poxyhash8">protected_static_variable</a> <span class="m-label m-warning">protected</span> <span class="m-label m-primary">constexpr</span>
+              static bool <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span><a class="m-doc-self" href="#protected_static_variable">protected_static_variable</a> <span class="m-label m-warning">protected</span> <span class="m-label m-primary">constexpr</span>
             </h3>
             <p>A protected static variable.</p>
 <p>More info.</p>
           </div></section>
-          <section class="m-doc-details" id="poxyhash9"><div>
+          <section class="m-doc-details" id="protected_variable"><div>
             <h3>
-              bool <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span><a class="m-doc-self" href="#poxyhash9">protected_variable</a> <span class="m-label m-warning">protected</span>
+              bool <span class="m-doc-details-prefix">test::<wbr/>class_1::<wbr/></span><a class="m-doc-self" href="#protected_variable">protected_variable</a> <span class="m-label m-warning">protected</span>
             </h3>
             <p>A protected variable.</p>
 <p>More info.</p>
@@ -285,12 +288,12 @@
   </div>
 </article></main>
 <div class="m-doc-search" id="search">
-  <a href="#!" onclick="return hideSearch()"></a>
+  <a aria-label="Close the search" href="#!" onclick="return hideSearch()"></a>
   <div class="m-container">
     <div class="m-row">
       <div class="m-col-m-8 m-push-m-2">
         <div class="m-doc-search-header m-text m-small">
-          <div><span class="m-label m-default">Tab</span> / <span class="m-label m-default">T</span> to search, <span class="m-label m-default">Esc</span> to close</div>
+          <div><kbd>Ctrl K</kbd> or <kbd>/</kbd> to search, <kbd>Esc</kbd> to close</div>
           <div id="search-symbolcount">…</div>
         </div>
         <div class="m-doc-search-content">
@@ -299,17 +302,10 @@
           </form>
           <noscript class="m-text m-danger m-text-center">Unlike everything else in the docs, the search functionality <em>requires</em> JavaScript.</noscript>
           <div class="m-text m-dim m-text-center" id="search-help">
-            <p class="m-noindent">Search for symbols, directories, files, pages or
-            modules. You can omit any prefix from the symbol or file path; adding a
-            <code>:</code> or <code>/</code> suffix lists all members of given symbol or
-            directory.</p>
-            <p class="m-noindent">Use <span class="m-label m-dim">↓</span>
-            / <span class="m-label m-dim">↑</span> to navigate through the list,
-            <span class="m-label m-dim">Enter</span> to go.
-            <span class="m-label m-dim">Tab</span> autocompletes common prefix, you can
-            copy a link to the result using <span class="m-label m-dim">⌘</span>
-            <span class="m-label m-dim">L</span> while <span class="m-label m-dim">⌘</span>
-            <span class="m-label m-dim">M</span> produces a Markdown link.</p>
+            <p class="m-noindent">Search for symbols, files, pages and modules. Prefixes are optional:
+            <code>bar</code> finds <code>foo::bar</code>. End with <code>:</code> or <code>/</code> to list the members of a symbol
+            or directory.</p>
+            <p class="m-noindent"><kbd>↑</kbd> <kbd>↓</kbd> select, <kbd>Enter</kbd> open, <kbd>Tab</kbd> complete</p>
           </div>
           <div class="m-text m-warning m-text-center" id="search-notfound">Sorry, nothing was found.</div>
           <ul id="search-results"></ul>
@@ -318,9 +314,8 @@
     </div>
   </div>
 </div>
-<script src="../../../src/poxy/mcss/documentation/search.js"></script><script>install_mcss_search_shim();</script>
-<script async="async" src="searchdata-v2.js"></script>
-<footer><nav>
+<script src="../../../src/poxy/mcss/documentation/search.js"></script>
+<footer><nav aria-label="Footer">
   <div class="m-container">
     <div class="m-row">
       <div class="m-col-l-10 m-push-l-1">

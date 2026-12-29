@@ -1,66 +1,61 @@
+/*
+	The lightness of each colour is fixed, so text has enough contrast with any accent hue.
+*/
+
 .poxy-theme-dark {
-	--code-font: "Consolas", "Source Code Pro", monospace;
-	--code-color-comments: #57a64a;
+	color-scheme: dark;
+
+	--poxy-tint: calc(min(var(--poxy-accent-chroma), 0.15) * 0.12); /* chroma of the greys */
+	--poxy-vivid: min(var(--poxy-accent-chroma), 0.12); /* chroma of the accent */
+	--poxy-fill: 15%; /* opacity of a coloured background */
+
+	--background-color: oklch(0.33 var(--poxy-tint) var(--poxy-accent-hue));
+	--poxy-surface-1: oklch(0.297 calc(var(--poxy-tint) * 0.9) var(--poxy-accent-hue));
+	--poxy-surface-2: oklch(0.385 calc(var(--poxy-tint) * 1.2) var(--poxy-accent-hue));
+	--poxy-raised-color: oklch(0.35 var(--poxy-tint) var(--poxy-accent-hue));
+	--poxy-border-color: oklch(0.425 calc(var(--poxy-tint) * 1.4) var(--poxy-accent-hue));
+	--poxy-overlay-color: oklch(0.2 var(--poxy-tint) var(--poxy-accent-hue));
+	--poxy-overlay-opacity: 70%;
+
+	--poxy-header-color: oklch(0.27 calc(var(--poxy-tint) * 0.85) var(--poxy-accent-hue));
+
+	--poxy-strong-text-color: oklch(0.98 0.004 var(--poxy-accent-hue));
+	--poxy-text-color: oklch(0.9 0.005 var(--poxy-accent-hue));
+	--dim-color: oklch(0.79 var(--poxy-tint) var(--poxy-accent-hue));
+
+	--poxy-heading-color: oklch(0.83 calc(var(--poxy-vivid) * 0.55) var(--poxy-accent-hue));
+	--poxy-accent-color: oklch(0.78 calc(var(--poxy-vivid) * 0.9) var(--poxy-accent-hue));
+	--poxy-accent-active-color: oklch(0.88 calc(var(--poxy-vivid) * 0.5) var(--poxy-accent-hue));
+	--poxy-current-color: oklch(0.93 calc(var(--poxy-vivid) * 0.2) var(--poxy-accent-hue));
+	--poxy-accent-background-color: oklch(0.44 calc(var(--poxy-vivid) * 0.5) var(--poxy-accent-hue));
+
+	--success-color: oklch(0.8 0.14 152);
+	--warning-color: oklch(0.84 0.14 105);
+	--danger-color: oklch(0.825 0.1 22);
+	--info-color: oklch(0.81 0.1 245);
+	--special-color: oklch(0.82 0.12 312);
+	--sponsor-color: #ff8dc7;
+
+	/* syntax highlighting */
+	--code-color-comments: #6cb35f;
 	--code-color-keywords: #569cd6;
 	--code-color-identifiers: #e6e6e6;
 	--code-color-typenames: #4ec9b0;
-	--code-color-namespaces: #8c8c8c;
-	--code-color-operators: #aaaaaa;
-	--code-color-punctuation: #787878;
+	--code-color-namespaces: #a9a9a9;
+	--code-color-operators: #b4b4b4;
+	--code-color-punctuation: #a9a9a9;
 	--code-color-numbers: #b5cea8;
 	--code-color-strings: #d69d85;
 	--code-color-escapes: #e07cdc;
-	--code-color-preprocessor: #787878;
+	--code-color-preprocessor: #a9a9a9;
 	--code-color-macros: #beb7ff;
 	--code-color-functions: #dcdcaa;
 
-	--special-color: #b65ad7;
-	--special-link-active-color: #e4a8ff;
-	--special-filled-color: #ce97e8;
-	--special-filled-background-color: #532f64;
-	--special-filled-link-color: #a061bd;
-	--special-filled-link-active-color: #e4a8ff;
-
-	--detail-section-header-color: var(--header-background-color);
-	--detail-section-background-color: rgba(0, 0, 0, 0.06);
-
-	/* elevation + card surfaces (modern depth) */
-	--poxy-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 4px rgba(0, 0, 0, 0.25);
 	--poxy-shadow-md: 0 2px 6px rgba(0, 0, 0, 0.35), 0 8px 22px rgba(0, 0, 0, 0.32);
-	--poxy-header-shadow: 0 2px 10px rgba(0, 0, 0, 0.5);
-	--poxy-card-border-color: #3a4654;
-	--poxy-code-background-color: #282e36;
+	--poxy-shadow-lg: 0 4px 12px rgba(0, 0, 0, 0.35), 0 16px 48px rgba(0, 0, 0, 0.45);
 
-	/* anchor-target arrival flash */
-	--poxy-target-flash-color: rgba(255, 210, 80, 0.3);
-	--poxy-target-bar-color: var(--article-heading-color);
-
-	/* current section in the floating TOC */
-	--poxy-toc-current-color: #dbeaf7;
-	--poxy-toc-current-background-color: #3f5a75;
-
-	/* footer separator */
-	--poxy-footer-border-color: #545f6f;
-
-	/* translucent (frosted) sticky header */
-	--poxy-header-bg-translucent: rgba(34, 39, 46, 0.8);
-
-	/* blog bylines + index */
-	--poxy-post-meta-color: #a8b0ba;
-	--poxy-blog-entry-border-color: #3d4854;
-	--poxy-tag-color: #c3ccd6;
-	--poxy-tag-background-color: #3a4450;
-	--poxy-tag-border-color: #4a5666;
-	--poxy-tag-active-color: #a5c9ea;
-	--poxy-tag-active-border-color: #5b9dd9;
-	--poxy-tag-draft-color: #e9ecae;
-	--poxy-tag-draft-background-color: #5e6122;
-	--poxy-tag-draft-border-color: #8a8e35;
-
-	/* full-size image overlay */
-	--poxy-lightbox-background-color: rgba(9, 11, 14, 0.9);
+	--poxy-target-flash-color: color-mix(in oklab, var(--warning-color) 28%, transparent);
+	--poxy-lightbox-background-color: rgb(9, 11, 14);
+	--poxy-lightbox-background-opacity: 90%;
 	--poxy-lightbox-caption-color: #c3ccd6;
-	--poxy-lightbox-close-active-color: #ffffff;
-
-	--sponsor-color: #ff69b4;
 }

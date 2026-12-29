@@ -18,9 +18,12 @@ preprocess_xml, since those passes share accumulators and are not independent pe
 """
 
 import copy
+import functools
 import re
+import typing
 
 from ..mdfilter import SENTINEL_LINK
+from ..xml_utils import is_blank, require
 
 # sentinels used to smuggle inline code spans through m.css's plain-text section-heading rendering;
 # injected by normalize_section_titles (pre-m.css) and restored by the SectionTitleCodeSpans HTML fixer
@@ -29,10 +32,56 @@ from ..mdfilter import SENTINEL_LINK
 SECTION_TITLE_CODE_BEGIN = r'poxysectiontitlecodebegin'
 SECTION_TITLE_CODE_END = r'poxysectiontitlecodeend'
 
+_ZERO_WIDTH_SPACE = '\u200b'
+
 # sentinel marking a deduced 'auto' return type (marzer/poxy#26); injected into <type> here and turned back
 # into 'auto' (or used to drop a redundant '-> auto') by the ReturnTypes HTML fixer. plain lowercase ASCII
 # with no '_' so m.css's add_wbr() leaves it intact.
 DEDUCED_AUTO_RETURN_TYPE = r'poxydeducedautoreturntype'
+
+# private-use characters that stand for the <ref>s of an element, see _inline_text()
+_FIRST_REF_CHAR = '\ue000'
+_LAST_REF_CHAR = '\uf8ff'
+
+
+def _inline_text(elem) -> tuple:
+    """Returns the text of an element, where character _FIRST_REF_CHAR + i stands for child i, and the children."""
+    refs = list(elem)
+    text = elem.text or r''
+    for i, ref in enumerate(refs):
+        text += chr(ord(_FIRST_REF_CHAR) + i) + (ref.tail or r'')
+    return (text, refs)
+
+
+def _set_inline_text(elem, text: str, refs: list) -> bool:
+    """The inverse of _inline_text()."""
+    if (text, refs) == _inline_text(elem):
+        return False
+    for child in list(elem):
+        elem.remove(child)
+    parts = re.split(rf'([{_FIRST_REF_CHAR}-{_LAST_REF_CHAR}])', text)
+    elem.text = parts[0] or None
+    for char, tail in zip(parts[1::2], parts[2::2]):
+        ref = refs[ord(char) - ord(_FIRST_REF_CHAR)]
+        ref.tail = tail or None
+        elem.append(ref)
+    return True
+
+
+def _link_matches(elem, pattern: re.Pattern, get_ref) -> bool:
+    """Wrap each match of a pattern in a <ref>. get_ref(match) returns the attributes, or None for no link."""
+    text, refs = _inline_text(elem)
+
+    def substitute(m) -> str:
+        attributes = get_ref(m)
+        if attributes is None:
+            return m[0]
+        refs.append(elem.makeelement(r'ref', attributes))
+        refs[-1].text = m[0]
+        return chr(ord(_FIRST_REF_CHAR) + len(refs) - 1)
+
+    text = pattern.sub(substitute, text)
+    return len(refs) > len(elem) and _set_inline_text(elem, text, refs)
 
 
 def _collapse_codeline_highlights(codeline) -> bool:
@@ -112,6 +161,17 @@ def fix_programlisting(compounddef) -> bool:
     return changed
 
 
+def _merge_section_description(section, description):
+    if description is None or not len(description):
+        return
+    existing = section.find(r'description')
+    if existing is None:
+        section.find(r'header').addnext(description)
+        return
+    for para in list(description):
+        existing.append(para)
+
+
 def merge_userdefined_sections(compounddef) -> bool:
     """Doxygen emits a separate <sectiondef> per user-defined section even when several share the
     same header; merge those with identical header text into the first one."""
@@ -128,6 +188,7 @@ def merge_userdefined_sections(compounddef) -> bool:
         if len(vals) > 1:
             first_section = vals.pop(0)
             for section in vals:
+                _merge_section_description(first_section, section.find(r'description'))
                 for member in section.findall(r'memberdef'):
                     section.remove(member)
                     first_section.append(member)
@@ -163,48 +224,58 @@ def remove_duplicate_members(section) -> bool:
     return changed
 
 
+# the attribute of a <memberdef> that has the same meaning, if there is one
+_KEYWORD_ATTRIBUTES = {
+    r'constexpr': (r'constexpr', r'yes'),
+    r'constinit': (r'constinit', r'yes'),
+    r'consteval': (r'consteval', r'yes'),
+    r'explicit': (r'explicit', r'yes'),
+    r'static': (r'static', r'yes'),
+    r'friend': None,
+    r'extern': None,
+    r'inline': (r'inline', r'yes'),
+    r'virtual': (r'virt', r'virtual'),
+}
+_LEAKED_KEYWORD = re.compile(rf'^({"|".join(_KEYWORD_ATTRIBUTES)})(?:\s+|$)|\s+({"|".join(_KEYWORD_ATTRIBUTES)})$')
+
+
 def fix_leaked_keywords(section) -> bool:
     """Strip declaration keywords (constexpr, static, friend, virtual, ...) that Doxygen leaks into
     the member <type>, promoting them to their proper attributes instead."""
     changed = False
-    members = [m for m in section.findall(r'memberdef') if m.get(r'kind') in (r'friend', r'function', r'variable')]
-
-    attribute_keywords = (
-        (r'constexpr', r'constexpr', r'yes'),  #
-        (r'constinit', r'constinit', r'yes'),
-        (r'consteval', r'consteval', r'yes'),
-        (r'explicit', r'explicit', r'yes'),
-        (r'static', r'static', r'yes'),
-        (r'friend', None, None),
-        (r'extern', None, None),
-        (r'inline', r'inline', r'yes'),
-        (r'virtual', r'virt', r'virtual'),
-    )
-    for member in members:
+    for member in section.findall(r'memberdef'):
         type = member.find(r'type')
-        if type is None or type.text is None:
+        if type is None or member.get(r'kind') not in (r'friend', r'function', r'variable'):
             continue
-        matched_bad_keyword = True
-        while matched_bad_keyword:
-            matched_bad_keyword = False
-            for kw, attr, attr_value in attribute_keywords:
-                if type.text == kw:  # constructors
-                    type.text = ''
-                elif type.text.startswith(kw + ' '):
-                    type.text = type.text[len(kw) :].strip()
-                elif type.text.endswith(' ' + kw):
-                    type.text = type.text[: -len(kw)].strip()
-                else:
-                    continue
-                matched_bad_keyword = True
-                changed = True
-                if attr is not None:
-                    member.set(attr, attr_value)
-                if kw == r'friend' and type.text == r'' and member.get(r'kind') == r'variable':
-                    type.text = r'friend'
-                    matched_bad_keyword = False
-                    break
+        text, refs = _inline_text(type)
+        while m := _LEAKED_KEYWORD.search(text):
+            changed = True
+            keyword = m[1] or m[2]
+            if _KEYWORD_ATTRIBUTES[keyword]:
+                member.set(*_KEYWORD_ATTRIBUTES[keyword])
+            text = text[: m.start()] + text[m.end() :]
+            if keyword == r'friend' and not text and member.get(r'kind') == r'variable':
+                text = r'friend'
+                break
+        _set_inline_text(type, text, refs)
     return changed
+
+
+_FUNCTION_SUFFIX = re.compile(r'(?:\s*\b(?:override|final)\b)*\s*(?:=\s*(?:0|default|delete))?\s*$')
+_CPP_LITERAL = r'''"(?:\\.|[^"\\\n])*"|(?<![0-9a-fA-F])'(?:\\.|[^'\\\n])*\''''
+_BRACKET_ARROW_OR_LITERAL = re.compile(rf'[()]|->|{_CPP_LITERAL}')
+
+
+def _split_trailing_return_type(argsstring: str) -> tuple:
+    """'(int x) const -> T override' becomes ('(int x) const override', 'T'). The type is empty if there is none."""
+    depth = 0
+    for m in _BRACKET_ARROW_OR_LITERAL.finditer(argsstring):
+        if m[0] in (r'(', r')'):
+            depth += 1 if m[0] == r'(' else -1
+        elif m[0] == r'->' and not depth:
+            suffix = require(_FUNCTION_SUFFIX.search(argsstring, m.end()))
+            return (argsstring[: m.start()].rstrip() + suffix[0].rstrip(), argsstring[m.end() : suffix.start()].strip())
+    return (argsstring, r'')
 
 
 def fix_trailing_return_types(section) -> bool:
@@ -216,19 +287,27 @@ def fix_trailing_return_types(section) -> bool:
 
     for member in members:
         type_elem = member.find(r'type')
-        if type_elem is None or type_elem.text != r'auto':
-            continue
         args_elem = member.find(r'argsstring')
-        if args_elem is None or not args_elem.text or args_elem.text.find(r'decltype') != -1:
+        if type_elem is None or args_elem is None or not args_elem.text:
+            continue
+
+        # fix "derived &=default" and "int final" as the type (1.11 - 1.17)
+        type_text, refs = _inline_text(type_elem)
+        match = require(_FUNCTION_SUFFIX.search(type_text))
+        suffix = match[0].strip()
+        if suffix:
+            args_elem.text += suffix if suffix.startswith(r'=') else rf' {suffix}'
+            changed |= _set_inline_text(type_elem, type_text[: match.start()], refs)
+
+        if type_elem.text != r'auto' or args_elem.text.find(r'decltype') != -1:
             continue
 
         # fix "-> void -> auto" bug (https://github.com/mosra/m.css/issues/94)
-        match = re.search(r'^(.*?)\s*->\s*([a-zA-Z][a-zA-Z0-9_::*&<>\s]+?)\s*$', args_elem.text)
-        if match:
-            args_elem.text = str(match[1])
-            trailing_return_type = str(match[2]).strip()
+        args, trailing_return_type = _split_trailing_return_type(args_elem.text)
+        if trailing_return_type:
+            args_elem.text = args
             trailing_return_type = re.sub(r'\s+', r' ', trailing_return_type)
-            trailing_return_type = re.sub(r'(::|[<>*&])\s+', r'\1', trailing_return_type)
+            trailing_return_type = re.sub(r'(::|<)\s+', r'\1', trailing_return_type)
             trailing_return_type = re.sub(r'\s+(::|[<>*&])', r'\1', trailing_return_type)
             type_elem.text = trailing_return_type
             # newer doxygen resolves the trailing type into <definition> too ('int test::f' not 'auto test::f');
@@ -288,28 +367,60 @@ def add_concept_includes(compounddef, includes_template) -> bool:
     return True
 
 
+_CPP_COMMENT_OR_LITERAL = re.compile(rf'//[^\n]*|/\*.*?\*/|{_CPP_LITERAL}', flags=re.S)
+
+
+def _format_concept_body(body: str) -> str:
+    """Remove the comments, the blank lines and the outer indentation from the constraint of a concept."""
+    body = _CPP_COMMENT_OR_LITERAL.sub(lambda m: r'' if m[0].startswith(r'/') else m[0], body)
+    first, *rest = body.strip().split('\n')
+    lines = []
+    for line in rest:
+        code = line.strip().replace('\t', ' ')
+        if code:
+            indent = line[: len(line) - len(line.lstrip())].expandtabs(4)
+            lines.append((len(indent), code))
+    margin = min((indent for indent, _ in lines), default=0)
+    # a continued expression is one level deeper than the concept, but a bracket is not
+    if any(indent == margin and code != r'{' and code[0] not in r')]}' for indent, code in lines):
+        margin -= 4
+    return '\n'.join([first.rstrip(), *(r' ' * (indent - margin) + code for indent, code in lines)])
+
+
 def normalize_concept_definition(compounddef) -> bool:
-    """Iron out concept <compounddef> differences across doxygen versions:
-    - rstrip the trailing whitespace newer versions trim from the <initializer> body
-    - drop the <conceptparts> token dump (1.16+); nothing consumes it and the concept's full
-      definition, with cross-link refs, is already carried by <initializer>
+    """Replace the <initializer> of a concept with its complete definition:
+    - the defaults of the template parameters ('typename T double' in every doxygen version)
+    - without comments, which versions before 1.16 remove
+    - without the indentation it has in the source file
+
+    Also drop the <conceptparts> (1.16+), which have the same information.
     """
     changed = False
-    init = compounddef.find(r'initializer')
-    if init is not None:
-        # the trailing whitespace lives on the last child's tail (the body ends in a <ref>), or on
-        # .text when the initializer has no element children
-        children = list(init)
-        node, attr = (children[-1], r'tail') if children else (init, r'text')
-        text = getattr(node, attr)
-        if text:
-            stripped = text.rstrip()
-            if stripped != text:
-                setattr(node, attr, stripped)
-                changed = True
     for parts in compounddef.findall(r'conceptparts'):
         compounddef.remove(parts)
         changed = True
+
+    init = compounddef.find(r'initializer')
+    params = compounddef.find(r'templateparamlist')
+    if init is None or params is None:
+        return changed
+    text, refs = _inline_text(init)
+    m = re.match(r'\s*template\b.*?\bconcept\s+[^=]+=\s*(?=\S)', text, flags=re.S)
+    if not m:
+        return changed
+
+    signature = []
+    for param in params.findall(r'param'):
+        parts = [
+            r''.join(e.itertext()).strip() for e in (param.find(r'type'), param.find(r'declname')) if e is not None
+        ]
+        default = param.find(r'defval')
+        if default is not None:
+            parts += [r'=', r''.join(default.itertext()).strip()]
+        signature.append(r' '.join(parts))
+    name = (compounddef.findtext(r'compoundname') or r'').rpartition(r'::')[2].strip()
+    body = _format_concept_body(text[m.end() :]).rstrip(r';')
+    changed |= _set_inline_text(init, f'template <{", ".join(signature)}>\nconcept {name} = {body};', refs)
     return changed
 
 
@@ -357,17 +468,45 @@ def resort_members(section, compound_kind) -> bool:
     return changed
 
 
-def _resolve_type_name(name: str, type_ids_by_name: dict, scope: str):
-    # exact match handles already-qualified names; otherwise do a C++-style outward scope lookup
-    if name in type_ids_by_name:
-        return type_ids_by_name[name]
-    parts = [p for p in scope.split(r'::') if p] if scope else []
-    while parts:
-        candidate = r'::'.join(parts) + r'::' + name
-        if candidate in type_ids_by_name:
-            return type_ids_by_name[candidate]
-        parts.pop()
+@functools.lru_cache(maxsize=1024)
+def _enclosing_scopes(scope: str) -> tuple:
+    """'a::b' becomes ('a::b::', 'a::', '')."""
+    parts = [p for p in re.sub(r'<.*', r'', scope).split(r'::') if p]
+    return tuple(r''.join(rf'{p}::' for p in parts[:i]) for i in range(len(parts), -1, -1))
+
+
+def _resolve_name(name: str, ids_by_name: dict, scope: str):
+    """Look up a name in a scope, then in each scope around it."""
+    if name.startswith(r'::'):
+        return ids_by_name.get(name[2:])
+    for enclosing_scope in _enclosing_scopes(scope):
+        found = ids_by_name.get(enclosing_scope + name)
+        if found is not None:
+            return found
     return None
+
+
+def template_parameter_names(elem) -> set:
+    """The names that the template parameter list of a <compounddef> or <memberdef> declares."""
+    names = set()
+    for param in elem.iterfind(r'templateparamlist/param'):
+        name = param.findtext(r'declname')
+        type = param.find(r'type')
+        if not name and type is not None:
+            # 'typename T'
+            m = re.search(r'[\s.]([a-zA-Z_]\w*)$', r''.join(type.itertext()))
+            name = m[1] if m else None
+        names.add(name)
+    return names - {None}
+
+
+def _signature_parts(elem) -> typing.Iterator:
+    """The elements of a <compounddef> or <memberdef> that contain C++ code, without the members of a class."""
+    parents = [elem]
+    if elem.tag == r'compounddef':
+        parents = elem.iterchildren(r'templateparamlist', r'requiresclause', r'initializer')
+    for parent in parents:
+        yield from parent.iter(r'type', r'defval', r'requiresclause', r'initializer')
 
 
 def resolve_plain_type_references(compounddef, type_ids_by_name: dict, scope: str) -> bool:
@@ -379,6 +518,7 @@ def resolve_plain_type_references(compounddef, type_ids_by_name: dict, scope: st
     if not type_ids_by_name:
         return False
     changed = False
+    class_parameters = template_parameter_names(compounddef)
     for member in compounddef.findall(r'sectiondef/memberdef'):
         type_elem = member.find(r'type')
         if type_elem is None or len(type_elem) or not type_elem.text:
@@ -386,8 +526,8 @@ def resolve_plain_type_references(compounddef, type_ids_by_name: dict, scope: st
         name = type_elem.text.strip()
         if not re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*', name):
             continue
-        refid = _resolve_type_name(name, type_ids_by_name, scope)
-        if refid is None:
+        refid = _resolve_name(name, type_ids_by_name, scope)
+        if refid is None or name in class_parameters or name in template_parameter_names(member):
             continue
         type_elem.text = None
         ref = type_elem.makeelement(r'ref', {r'refid': refid, r'kindref': r'compound'})
@@ -414,46 +554,93 @@ def fix_class_name_references(compounddef, type_names_by_id: dict) -> bool:
     changed = False
     for member in compounddef.iterfind(r'sectiondef/memberdef'):
         member_class, class_name = _class_of_member(member.get(r'id'), type_names_by_id)
-        for path in (
-            r'type',
-            r'initializer',
-            r'param/type',
-            r'param/defval',
-            r'templateparamlist/param/type',
-            r'templateparamlist/param/defval',
-        ):
-            for elem in member.iterfind(path):
-                for ref in elem.iterfind(r'ref[@kindref="member"]'):
-                    refid, name = _class_of_member(ref.get(r'refid'), type_names_by_id)
-                    if refid is not None and (ref.text or r'').rpartition(r'::')[2].strip() == name:
-                        ref.set(r'refid', refid)
-                        ref.set(r'kindref', r'compound')
-                        changed = True
-                if member_class is not None and path.endswith(r'type'):
-                    changed |= _link_plain_name(elem, class_name, member_class)
+        for elem in _signature_parts(member):
+            for ref in elem:
+                if ref.get(r'kindref') != r'member':
+                    continue
+                refid, name = _class_of_member(ref.get(r'refid'), type_names_by_id)
+                if refid is not None and (ref.text or r'').rpartition(r'::')[2].strip() == name:
+                    ref.set(r'refid', refid)
+                    ref.set(r'kindref', r'compound')
+                    changed = True
+            if member_class is not None and elem.tag in (r'type', r'requiresclause'):
+                changed |= _link_plain_name(elem, class_name, member_class)
     return changed
 
 
 def _link_plain_name(elem, name: str, refid: str) -> bool:
-    """Find an unqualified name in the text of an element, and wrap each one in a <ref> to a compound."""
-    if name not in r''.join([elem.text or r'', *(child.tail or r'' for child in elem)]):
+    """Link each occurrence of an unqualified name in the text of an element to a compound."""
+    if name not in _inline_text(elem)[0]:
         return False
-    pattern = re.compile(rf'(?<![\w:]){re.escape(name)}(?![\w:])')
+    pattern = re.compile(rf'(?<![\w:])(?<!template ){re.escape(name)}(?![\w:])')
+    return _link_matches(elem, pattern, lambda m: {r'refid': refid, r'kindref': r'compound'})
+
+
+class LinkTarget(typing.NamedTuple):
+    is_concept: bool
+    attributes: typing.Optional[dict]  # of the <ref>, None if there is no page to link to
+
+
+_CPP_QUALIFIED_NAME = re.compile(
+    rf'(?<![\w:])(?<!template )(?:(?<![>{_FIRST_REF_CHAR}-{_LAST_REF_CHAR}])::)?[a-zA-Z_]\w*(?:::[a-zA-Z_]\w*)*'
+)
+_BEFORE_RETURN_TYPE_CONSTRAINT = re.compile(r'(?:\}|\bnoexcept)\s*->\s*$')
+_BEFORE_MEMBER_NAME = re.compile(r'(?:\.|->)\s*$')
+_REQUIRES_PARAMETERS = re.compile(r'\brequires\s*\(((?:[^()]|\([^()]*\))*)\)\s*\{')
+_PARAMETER_NAME = re.compile(
+    rf'[\w>*&.{_FIRST_REF_CHAR}-{_LAST_REF_CHAR}]\s*\b([a-zA-Z_]\w*)\s*(?:\[[^\]]*\]\s*)?(?:,|$)'
+)
+
+
+def _requires_parameter_names(elem) -> set:
+    """The names that the parameter lists of the requires-expressions in an element declare."""
+    text, _ = _inline_text(elem)
+    return {name for parameters in _REQUIRES_PARAMETERS.findall(text) for name in _PARAMETER_NAME.findall(parameters)}
+
+
+def link_constraints(elem, targets: dict, scope: str, class_parameters: typing.AbstractSet[str] = frozenset()) -> bool:
+    """Link the names in the constraints of a <compounddef> or <memberdef>. Doxygen only links some of the
+    qualified names there (which ones depends on the version), and never an unqualified name of a concept.
+
+    targets: qualified name -> LinkTarget
+    class_parameters: names of the template parameters of the class that a <memberdef> is in
+    """
+    parameters = set()
+
+    def find_target(m) -> typing.Optional[LinkTarget]:
+        target = _resolve_name(m[0], targets, scope)
+        if target is None or target.attributes is None:
+            return None
+        first_name = m[0].partition(r'::')[0]
+        is_parameter = first_name in parameters | class_parameters | template_parameter_names(elem)
+        return None if is_parameter else target
+
+    def type_ref(m) -> typing.Optional[dict]:
+        target = find_target(m)
+        return target.attributes if target is not None and target.is_concept else None
+
+    def expression_ref(m) -> typing.Optional[dict]:
+        target = find_target(m)
+        if target is None:
+            return None
+        before = m.string[: m.start()]
+        if _BEFORE_RETURN_TYPE_CONSTRAINT.search(before):
+            return target.attributes
+        if _BEFORE_MEMBER_NAME.search(before):
+            return None
+        # in an expression, a concept without arguments is a parameter or variable with the same name
+        if target.is_concept and not m.string[m.end() :].lstrip().startswith(r'<'):
+            return None
+        return target.attributes
+
     changed = False
-    # includes the nodes added here, because the name can occur more than once
-    node, attr = elem, r'text'
-    while node is not None:
-        text = getattr(node, attr) or r''
-        m = pattern.search(text)
-        if m:
-            ref = elem.makeelement(r'ref', {r'refid': refid, r'kindref': r'compound'})
-            ref.text = name
-            ref.tail = text[m.end() :] or None
-            setattr(node, attr, text[: m.start()] or None)
-            elem.insert(0 if node is elem else elem.index(node) + 1, ref)
-            changed = True
-        node = (elem[0] if len(elem) else None) if node is elem else node.getnext()
-        attr = r'tail'
+    expression_tags = (r'requiresclause', r'initializer') if elem.get(r'kind') == r'concept' else (r'requiresclause',)
+    for part in _signature_parts(elem):
+        if part.tag != r'type' and part.tag not in expression_tags:
+            continue
+        is_type = part.tag == r'type'
+        parameters = set() if is_type else _requires_parameter_names(part)
+        changed |= _link_matches(part, _CPP_QUALIFIED_NAME, type_ref if is_type else expression_ref)
     return changed
 
 
@@ -493,65 +680,63 @@ def normalize_section_titles(compounddef) -> bool:
     So flatten each rich section <title> to a single plain-text string. Inline code spans (<computeroutput>,
     i.e. markdown backticks) are preserved by wrapping their text in sentinels that survive m.css unscathed
     and are turned back into <code> in the HTML by the SectionTitleCodeSpans fixer; other inline markup is
-    flattened to its text content.
+    flattened to its text content. The <title> of a '@par' has the same problem.
     """
     changed = False
-    for level in (r'sect1', r'sect2', r'sect3', r'sect4', r'sect5', r'sect6'):
-        for sect in compounddef.iter(level):
-            title = sect.find(r'title')
-            if title is None:
-                continue
-            if not len(title) and title.text is not None:
-                continue  # already a plain-text heading, leave it alone
-            parts = [title.text] if title.text else []
-            for child in title:
-                content = ''.join(child.itertext())
-                if child.tag == r'computeroutput':
-                    parts.append(SECTION_TITLE_CODE_BEGIN + content + SECTION_TITLE_CODE_END)
-                else:
-                    parts.append(content)
-                if child.tail:
-                    parts.append(child.tail)
-            for child in list(title):
-                title.remove(child)
-            title.text = ''.join(parts)
-            changed = True
-    return changed
-
-
-_SECTION_PROMOTION = {
-    r'sect2': r'sect1',
-    r'sect3': r'sect2',
-    r'sect4': r'sect3',
-    r'sect5': r'sect4',
-    r'sect6': r'sect5',
-}
-
-
-def unwrap_synthetic_page_sections(compounddef) -> bool:
-    """When a markdown page's first heading (H1) becomes the page title, Doxygen wraps each subsequent
-    top-level H2 in a synthetic titleless <sect1> (id '..._1s1'). m.css renders that as an empty TOC entry
-    (<a href="#"></a>) nesting the real heading a level deeper, and bumps every heading down one level.
-    Unwrap each such wrapper and promote its nested sections up a level (sect2->sect1, sect3->sect2, ...)."""
-    dd = compounddef.find(r'detaileddescription')
-    if dd is None:
-        return False
-    changed = False
-    for sect1 in dd.findall(r'sect1'):
-        if sect1.find(r'title') is not None or sect1.find(r'sect2') is None:
+    for sect in compounddef.iter(r'sect1', r'sect2', r'sect3', r'sect4', r'sect5', r'sect6', r'simplesect'):
+        title = sect.find(r'title')
+        if title is None or (not len(title) and (title.text or sect.tag == r'simplesect')):
             continue
-        for elem in sect1.iter():
-            if elem is not sect1 and elem.tag in _SECTION_PROMOTION:
-                elem.tag = _SECTION_PROMOTION[elem.tag]
-        idx = list(dd).index(sect1)
-        children = list(sect1)
-        if children:
-            children[-1].tail = sect1.tail
-        for offset, child in enumerate(children):
-            dd.insert(idx + offset, child)
-        dd.remove(sect1)
+        parts = [title.text or r'']
+        for child in title:
+            content = ''.join(child.itertext())
+            if child.tag == r'computeroutput':
+                content = SECTION_TITLE_CODE_BEGIN + content + SECTION_TITLE_CODE_END
+            parts += [content, child.tail or r'']
+        text = ''.join(parts)
+        if is_blank(text):
+            text = r' '.join(image.get(r'alt') or r'' for image in title.iter(r'image'))
+        for child in list(title):
+            title.remove(child)
+        # an empty string becomes None when m.css reads the file
+        title.text = _ZERO_WIDTH_SPACE if is_blank(text) else text
         changed = True
     return changed
+
+
+_SECTION_TAGS = (r'sect1', r'sect2', r'sect3', r'sect4', r'sect5', r'sect6')
+
+
+def _normalize_sections(parent, depth: int) -> bool:
+    changed = False
+    i = 0
+    while i < len(parent):
+        section = parent[i]
+        if section.tag not in _SECTION_TAGS:
+            i += 1
+            continue
+        if section.find(r'title') is None and any(child.tag in _SECTION_TAGS for child in section):
+            children = list(section)
+            children[-1].tail = section.tail
+            parent[i : i + 1] = children
+            changed = True
+            continue
+        tag = _SECTION_TAGS[min(depth, len(_SECTION_TAGS) - 1)]
+        changed |= section.tag != tag
+        section.tag = tag
+        changed |= _normalize_sections(section, depth + 1)
+        i += 1
+    return changed
+
+
+def normalize_page_sections(compounddef) -> bool:
+    """Remove the sections without a title that Doxygen puts around some headings of a page, and give each
+    section the level of its depth. m.css shows a section without a title as an empty entry in the TOC.
+
+    Doxygen does this if a heading skips a level, and in some versions for the headings below the title of a
+    markdown page. Older versions emit a <sect2> or <sect3> that is not in a <sect1>."""
+    description = compounddef.find(r'detaileddescription')
+    return description is not None and _normalize_sections(description, 0)
 
 
 def fix_nested_tableofcontents(compounddef) -> bool:
@@ -699,18 +884,14 @@ def fix_leading_list_item(compounddef) -> bool:
     return changed
 
 
-def _is_blank(text) -> bool:
-    return not text or not text.strip()
-
-
 def _list_after(block):
     """The markdown list that directly follows a block, in the same paragraph or at the start of the next one."""
-    if not _is_blank(block.tail):
+    if not is_blank(block.tail):
         return None
     node = block.getnext()
     if node is None:
         para = block.getparent().getnext()
-        if para is None or para.tag != r'para' or not _is_blank(para.text) or not len(para):
+        if para is None or para.tag != r'para' or not is_blank(para.text) or not len(para):
             return None
         node = para[0]
     return node if node.tag in (r'itemizedlist', r'orderedlist') else None
@@ -721,7 +902,7 @@ def move_lists_into_empty_blocks(compounddef) -> bool:
     empty and the list is next to it. Move the list into the block."""
     changed = False
     for block in list(compounddef.iter(r'simplesect')):
-        if len(block) != 1 or block[0].tag != r'para' or len(block[0]) or not _is_blank(block[0].text):
+        if len(block) != 1 or block[0].tag != r'para' or len(block[0]) or not is_blank(block[0].text):
             continue
         items = _list_after(block)
         if items is None:
@@ -732,7 +913,7 @@ def move_lists_into_empty_blocks(compounddef) -> bool:
         block[0].append(items)
         if old_para is block.getparent():
             block.tail = tail
-        elif len(old_para) or not _is_blank(tail):
+        elif len(old_para) or not is_blank(tail):
             old_para.text = tail
         else:
             old_para.getparent().remove(old_para)

@@ -52,6 +52,47 @@ def test_fix_trailing_return_collapses_qualified_spacing():
     assert require(require(cd.find('memberdef')).find('type')).text == 'std::vector<int>'
 
 
+@pytest.mark.parametrize(
+    'args, expected_args, expected_type',
+    [
+        ('() -> T', '()', 'T'),
+        ('() const -> int=0', '() const=0', 'int'),
+        ('() const -> int override', '() const override', 'int'),
+        ('() const noexcept -> std::pair< int, float > final', '() const noexcept final', 'std::pair<int, float>'),
+        ('(int x=p->y) -> T', '(int x=p->y)', 'T'),
+        ('() -> std::function< void(int)>', '()', 'std::function<void(int)>'),
+        ('(const x &) -> x &=default', '(const x &)=default', 'x&'),
+        ('(Ts... v) -> std::common_type_t< Ts... >', '(Ts... v)', 'std::common_type_t<Ts...>'),
+        ('() &&-> T &&', '() &&', 'T&&'),
+        ("(char open='(') -> int", "(char open='(')", 'int'),
+        ('(view end=")", view arrow="->") -> int', '(view end=")", view arrow="->")', 'int'),
+        ('() -> std::vector< int > const &', '()', 'std::vector<int> const&'),
+        ('() -> T * const', '()', 'T* const'),
+    ],
+)
+def test_a_trailing_return_type_is_the_type(args, expected_args, expected_type):
+    section = etree.Element('sectiondef')
+    member = etree.SubElement(section, 'memberdef', {'kind': 'function'})
+    etree.SubElement(member, 'type').text = 'auto'
+    etree.SubElement(member, 'argsstring').text = args
+    assert fixups.fix_trailing_return_types(section) is True
+    assert (member.findtext('argsstring'), member.findtext('type')) == (expected_args, expected_type)
+
+
+@pytest.mark.parametrize(
+    'suffix, expected_args',
+    [('=default', '(int)=default'), (' final', '(int) final'), (' override=0', '(int) override=0')],
+)
+def test_a_suffix_in_the_type_moves_to_the_arguments(suffix, expected_args):
+    cd = E(
+        f'<sectiondef><memberdef kind="function"><type><ref refid="x">derived</ref> &amp;{suffix}</type>'
+        '<argsstring>(int)</argsstring></memberdef></sectiondef>'
+    )
+    assert fixups.fix_trailing_return_types(cd) is True
+    assert _inner_xml(cd, 'memberdef/type') == '<ref refid="x">derived</ref> &amp;'
+    assert cd.findtext('memberdef/argsstring') == expected_args
+
+
 def test_fix_trailing_return_redundant_auto():
     # 'auto foo() -> auto' redundancy (marzer/poxy#26)
     cd = E(
@@ -137,40 +178,194 @@ def test_normalize_location_bodyend_minus_one():
 
 
 # ----------------------------------------------------------------------------------------------------------------------
-# normalize_concept_definition (rstrip initializer body, drop the unused <conceptparts> token dump (1.16+))
+# concepts
 # ----------------------------------------------------------------------------------------------------------------------
 
 
-def test_normalize_concept_strips_initializer_tail_whitespace():
-    # trailing whitespace lives on the last child's tail, the legitimate space before <ref> must survive
-    cd = E(
-        '<compounddef kind="concept"><initializer>concept <ref refid="c">C</ref> = requires {};\n}    '
-        '</initializer></compounddef>'
+def _concept(body: str, params='<param><type>typename T</type></param>', name='ns::c'):
+    return E(
+        f'<compounddef id="conceptns_1_1c" kind="concept"><compoundname>{name}</compoundname>'
+        f'<templateparamlist>{params}</templateparamlist><initializer>template&lt;typename T&gt;\n'
+        f'concept <ref refid="conceptns_1_1c" kindref="compound">{name}</ref> =  {body}</initializer></compounddef>'
     )
+
+
+def _inner_xml(elem, path: str) -> str:
+    elem = require(elem.find(path))
+    return (elem.text or '') + ''.join(etree.tostring(child, encoding='unicode') for child in elem)
+
+
+def _definition_of(cd) -> str:
     assert fixups.normalize_concept_definition(cd) is True
-    init = require(cd.find('initializer'))
-    assert init.text == 'concept '
-    assert require(init.find('ref')).tail == ' = requires {};\n}'
+    return _inner_xml(cd, 'initializer')
 
 
-def test_normalize_concept_strips_initializer_text_when_no_children():
-    cd = E('<compounddef kind="concept"><initializer>concept C = true;   </initializer></compounddef>')
-    assert fixups.normalize_concept_definition(cd) is True
-    assert require(cd.find('initializer')).text == 'concept C = true;'
-
-
-def test_normalize_concept_drops_conceptparts():
-    cd = E(
-        '<compounddef kind="concept"><initializer>x</initializer>'
-        '<conceptparts><codepart line="1"/></conceptparts></compounddef>'
+def test_the_definition_of_a_concept_is_a_complete_declaration():
+    # the header line of doxygen is wrong if a parameter has a default: 'typename U double'
+    cd = _concept(
+        'true    ',
+        params='<param><type>typename T</type></param>'
+        '<param><type>typename U</type><defval>double</defval></param>'
+        '<param><type>unsigned</type><declname>N</declname><defval>1</defval></param>'
+        '<param><type>typename...</type></param>',
     )
+    assert (
+        _definition_of(cd)
+        == 'template <typename T, typename U = double, unsigned N = 1, typename...>\nconcept c = true;'
+    )
+
+
+@pytest.mark.parametrize(
+    'body',
+    [
+        # before 1.16
+        'requires(T t) {\n\t\t\n\t\tt.x; \n\t\t{ t.f("// a") } -&gt; <ref refid="r">d</ref>;\n\n\t}    ',
+        # 1.16+
+        'requires(T t) {\n\t\t// don\'t\n\t\tt.x; /* a ; } */\n\t\t{ t.f("// a") } -&gt; <ref refid="r">d</ref>;\n\t\t/* on\n\t\ttwo lines */\n\t}',
+    ],
+    ids=['without comments', 'with comments'],
+)
+def test_the_definition_of_a_concept_has_no_comments_in_any_version(body):
+    assert _definition_of(_concept(body)) == (
+        'template <typename T>\nconcept c = requires(T t) {\n    t.x;\n    { t.f("// a") } -> <ref refid="r">d</ref>;\n};'
+    )
+
+
+@pytest.mark.parametrize(
+    'body, expected',
+    [
+        ('a&lt;T&gt; \n\t\t\t&amp;&amp; b&lt;T&gt;', 'a<T>\n    && b<T>'),
+        ('\n\t\ta&lt;T&gt;\n\t\t|| b&lt;T&gt;', 'a<T>\n    || b<T>'),
+        (
+            'a&lt;T&gt;\n        &amp;&amp; requires(T t) {\n               t.x;\n           }',
+            'a<T>\n    && requires(T t) {\n           t.x;\n       }',
+        ),
+        ('(a&lt;T&gt;\n\t\t|| b&lt;T&gt;\n\t)', '(a<T>\n    || b<T>\n)'),
+        ("(sizeof(T) == 1'000) || T{} == '\"' /* x */", "(sizeof(T) == 1'000) || T{} == '\"'"),
+        ('requires(T t)\n\t{\n\t\tt.x;\n\t}', 'requires(T t)\n{\n    t.x;\n}'),
+    ],
+)
+def test_the_definition_of_a_concept_is_not_indented_like_the_source(body, expected):
+    assert _definition_of(_concept(body)) == f'template <typename T>\nconcept c = {expected};'
+
+
+def test_conceptparts_are_removed():
+    cd = E('<compounddef kind="concept"><conceptparts><codepart line="1"/></conceptparts></compounddef>')
     assert fixups.normalize_concept_definition(cd) is True
     assert cd.find('conceptparts') is None
 
 
-def test_normalize_concept_noop_when_already_clean():
-    cd = E('<compounddef kind="concept"><initializer>concept C = true;</initializer></compounddef>')
-    assert fixups.normalize_concept_definition(cd) is False
+_LINK_TARGETS = {
+    'ns::shape': fixups.LinkTarget(True, {'refid': 'S'}),
+    'ns::inner::shape': fixups.LinkTarget(False, {'refid': 'class'}),
+    'ns::hides::shape': fixups.LinkTarget(False, None),
+    'ns::undocumented': fixups.LinkTarget(True, None),
+    'ns::base': fixups.LinkTarget(False, {'refid': 'B'}),
+    'std::same_as': fixups.LinkTarget(True, {'refid': 'std'}),
+}
+
+
+@pytest.mark.parametrize('path', ['type', 'param/type', 'templateparamlist/param/type'])
+@pytest.mark.parametrize(
+    'before, after',
+    [
+        ('shape', '<ref refid="S">shape</ref>'),
+        ('const shape auto &', 'const <ref refid="S">shape</ref> auto &'),
+        ('shape< int >... Ts', '<ref refid="S">shape</ref>< int >... Ts'),
+        ('ns::shape auto', '<ref refid="S">ns::shape</ref> auto'),
+        ('::ns::shape auto', '<ref refid="S">::ns::shape</ref> auto'),
+        ('std::same_as< T > U', '<ref refid="std">std::same_as</ref>< T > U'),
+        ('typename shapes', None),
+        ('other::shape', None),
+        ('::shape', None),
+        ('undocumented T', None),
+        ('base &', None),
+    ],
+)
+def test_the_concepts_in_types_are_linked(path, before, after):
+    member = etree.Element('memberdef')
+    elem = member
+    for tag in path.split('/'):
+        elem = etree.SubElement(elem, tag)
+    elem.text = before
+    assert fixups.link_constraints(member, _LINK_TARGETS, 'ns::other') is (after is not None)
+    assert _inner_xml(member, path).replace('&amp;', '&').replace('&lt;', '<').replace('&gt;', '>') == after or before
+
+
+@pytest.mark.parametrize(
+    'scope, refid', [('ns', 'S'), ('ns::x< a::b >', 'S'), ('ns::inner', None), ('ns::hides', None)]
+)
+def test_the_innermost_scope_with_the_name_decides_if_a_type_is_a_concept(scope, refid):
+    member = E('<memberdef><type>shape auto</type></memberdef>')
+    fixups.link_constraints(member, _LINK_TARGETS, scope)
+    ref = member.find('type/ref')
+    assert (ref.get('refid') if ref is not None else None) == refid
+
+
+@pytest.mark.parametrize(
+    'before, after',
+    [
+        ('shape<T> && !shape<U>', '<ref refid="S">shape</ref><T> && !<ref refid="S">shape</ref><U>'),
+        ('requires { { x } -> shape; }', 'requires { { x } -> <ref refid="S">shape</ref>; }'),
+        ('requires { { x } noexcept -> shape; }', 'requires { { x } noexcept -> <ref refid="S">shape</ref>; }'),
+        ('std::derived_from<T, base>', 'std::derived_from<T, <ref refid="B">base</ref>>'),
+        ('requires(T shape) { shape.x; }', None),
+        ('requires { t.shape<int>(); }', None),
+        ('requires { t->shape<int>(); }', None),
+        ('T::shape<int>', None),
+        ('T::template shape<int>', None),
+        ('list<T>::shape<int>', None),
+        ('requires(T a, const base& b) { a.x(b); }', 'requires(T a, const <ref refid="B">base</ref>& b) { a.x(b); }'),
+        ('requires(T a, T&& base) { base.x(); }', None),
+        ('requires(T base, void (*f)(int)) { f(base); }', None),
+        ('requires(T base) { x; } && y<base>', None),
+    ],
+)
+def test_the_concepts_and_classes_in_constraints_are_linked(before, after):
+    for kind, path in (('function', 'requiresclause'), ('concept', 'initializer')):
+        elem = etree.Element('x', {'kind': kind})
+        etree.SubElement(elem, path).text = before
+        assert fixups.link_constraints(elem, _LINK_TARGETS, 'ns') is (after is not None)
+        text = _inner_xml(elem, path).replace('&amp;', '&').replace('&lt;', '<').replace('&gt;', '>')
+        assert text == (after or before)
+
+
+@pytest.mark.parametrize(
+    'param',
+    [
+        '<type>typename base</type>',
+        '<type>typename... base</type>',
+        '<type>typename</type><declname>base</declname>',
+        '<type><ref refid="S">shape</ref> base</type>',
+    ],
+)
+@pytest.mark.parametrize('constraint', ['x&lt;base&gt;', 'x&lt;typename base::type&gt;'])
+def test_a_template_parameter_with_the_name_of_a_class_is_not_linked(param, constraint):
+    template = f'<templateparamlist><param>{param}</param></templateparamlist>'
+    requires = f'<requiresclause>{constraint}</requiresclause>'
+    member = E(f'<memberdef>{template}{requires}</memberdef>')
+    assert fixups.link_constraints(member, _LINK_TARGETS, 'ns') is False
+    # the parameter of the class around the member
+    class_parameters = fixups.template_parameter_names(E(f'<compounddef>{template}</compounddef>'))
+    assert class_parameters == {'base'}
+    assert fixups.link_constraints(E(f'<memberdef>{requires}</memberdef>'), _LINK_TARGETS, 'ns') is (
+        '::' not in constraint
+    )
+    assert (
+        fixups.link_constraints(E(f'<memberdef>{requires}</memberdef>'), _LINK_TARGETS, 'ns', class_parameters) is False
+    )
+
+
+def test_the_constraints_of_a_compound_do_not_include_its_members():
+    cd = _member_type_only('<memberdef><type>shape auto</type></memberdef>')
+    assert fixups.link_constraints(cd, _LINK_TARGETS, 'ns') is False
+
+
+def test_the_links_from_doxygen_in_constraints_do_not_change():
+    xml = '<requiresclause><ref refid="S">shape</ref>&lt;T&gt; &amp;&amp; <ref refid="x">y</ref>::shape&lt;T&gt;</requiresclause>'
+    member = E(f'<memberdef>{xml}</memberdef>')
+    assert fixups.link_constraints(member, _LINK_TARGETS, 'ns') is False
+    assert etree.tostring(member, encoding='unicode') == f'<memberdef>{xml}</memberdef>'
 
 
 def test_add_concept_includes_backfills_after_compoundname():
@@ -210,6 +405,15 @@ def test_resolve_plain_type_links_by_scope():
     assert ref.text == 'struct_1'
     assert ref.get('refid') == 'structtest_1_1struct__1'
     assert ref.get('kindref') == 'compound'
+
+
+def test_resolve_plain_type_skips_a_template_parameter():
+    template = '<templateparamlist><param><type>typename {}</type></param></templateparamlist>'
+    cd = E(
+        f'<compounddef>{template.format("a")}<sectiondef><memberdef>{template.format("b")}<type>a</type></memberdef>'
+        f'<memberdef>{template.format("b")}<type>b</type></memberdef></sectiondef></compounddef>'
+    )
+    assert fixups.resolve_plain_type_references(cd, {'ns::a': 'x', 'ns::b': 'y'}, 'ns::c') is False
 
 
 def test_resolve_plain_type_skips_already_linked():
@@ -254,10 +458,12 @@ def test_a_plain_class_name_in_the_types_of_its_members_links_to_the_class():
         f'<memberdef kind="function" id="{_BOX_MEMBER}"><type/>'
         '<param><type>const box &amp;</type></param>'
         '<param><type>map&lt; box, <ref refid="x" kindref="compound">y</ref>, box &gt; my_box other::box</type></param>'
+        '<param><type>typename T::template box&lt; int &gt;</type></param>'
         '</memberdef>'
     )
     assert fixups.fix_class_name_references(cd, _BOX_NAMES) is True
-    first, second = cd.findall('.//param/type')
+    first, second, third = cd.findall('.//param/type')
+    assert not len(third)
     assert etree.tostring(first, encoding='unicode') == (
         f'<type>const <ref refid="{_BOX}" kindref="compound">box</ref> &amp;</type>'
     )
@@ -296,6 +502,32 @@ def test_fix_leaked_keywords_strips_a_trailing_keyword(text, attr):
     m = require(cd.find('memberdef'))
     assert require(m.find('type')).text == text.rsplit(' ', 1)[0]
     assert m.get(attr) == 'yes'
+
+
+@pytest.mark.parametrize(
+    'before, after, attributes',
+    [
+        ('static const <ref>a</ref> &amp;', 'const <ref>a</ref> &amp;', {'static'}),
+        ('constexpr map&lt; int, <ref>a</ref> &gt;', 'map< int, <ref>a</ref> &gt;', {'constexpr'}),
+        ('inline constinit <ref>a</ref>', '<ref>a</ref>', {'inline', 'constinit'}),
+        ('<ref>a</ref> constexpr', '<ref>a</ref>', {'constexpr'}),
+        ('<ref>a</ref> const static', '<ref>a</ref> const', {'static'}),
+        ('static_vector&lt; <ref>a</ref> &gt; static', 'static_vector< <ref>a</ref> &gt;', {'static'}),
+        ('friend const <ref>a</ref> &amp;', 'const <ref>a</ref> &amp;', set()),
+    ],
+)
+def test_fix_leaked_keywords_next_to_a_link(before, after, attributes):
+    cd = E(f'<sectiondef><memberdef kind="variable"><type>{before}</type></memberdef></sectiondef>')
+    assert fixups.fix_leaked_keywords(cd) is True
+    assert _inner_xml(cd, 'memberdef/type') == after
+    assert dict(require(cd.find('memberdef')).attrib) == {'kind': 'variable', **dict.fromkeys(attributes, 'yes')}
+
+
+@pytest.mark.parametrize('type', ['<ref>a</ref>', 'static_vector', 'const <ref>a</ref> inlined', ''])
+def test_fix_leaked_keywords_does_not_change_other_types(type):
+    cd = E(f'<sectiondef><memberdef kind="function"><type>{type}</type></memberdef></sectiondef>')
+    assert fixups.fix_leaked_keywords(cd) is False
+    assert _inner_xml(cd, 'memberdef/type') == type
 
 
 def test_fix_programlisting_strips_both_escapings_of_a_zero_width_joiner():
@@ -364,6 +596,25 @@ def test_merge_userdefined_sections_with_shared_header():
     assert [m.get('id') for m in sections[0].findall('memberdef')] == ['a', 'b']
 
 
+@pytest.mark.parametrize(
+    'first, second, merged',
+    [
+        ('', '<description><para>b</para></description>', ['b']),
+        ('<description><para>a</para></description>', '<description><para>b</para></description>', ['a', 'b']),
+        ('<description><para>a</para></description>', '', ['a']),
+        ('', '<description/>', []),
+    ],
+)
+def test_merge_userdefined_sections_merges_the_descriptions(first, second, merged):
+    cd = E(
+        f'<compounddef><sectiondef kind="user-defined"><header>H</header>{first}<memberdef id="a"/></sectiondef>'
+        f'<sectiondef kind="user-defined"><header>H</header>{second}<memberdef id="b"/></sectiondef></compounddef>'
+    )
+    assert fixups.merge_userdefined_sections(cd) is True
+    assert [para.text for para in cd.findall('sectiondef/description/para')] == merged
+    assert len(cd.findall('sectiondef/description')) <= 1
+
+
 def test_sort_userdefined_sections_by_header():
     cd = E(
         '<compounddef>'
@@ -396,7 +647,7 @@ def test_fix_nested_tableofcontents_flattens():
     assert [c.tag for c in tocs[0]] == ['tocsect']
 
 
-def test_unwrap_synthetic_page_sections_promotes_and_flattens():
+def test_normalize_page_sections_removes_sections_without_a_title():
     # doxygen wraps each top-level H2 (when H1 became the page title) in a titleless <sect1>
     cd = E(
         '<compounddef kind="page"><detaileddescription>'
@@ -406,7 +657,7 @@ def test_unwrap_synthetic_page_sections_promotes_and_flattens():
         '<sect1 id="p_1autotoc_md3_1s1"><sect2 id="p_1autotoc_md3"><title>v0.9</title></sect2></sect1>'
         '</detaileddescription></compounddef>'
     )
-    assert fixups.unwrap_synthetic_page_sections(cd) is True
+    assert fixups.normalize_page_sections(cd) is True
     dd = require(cd.find('detaileddescription'))
     # the synthetic sect1 wrappers are gone; versions promoted to sect1, components to sect2
     assert [c.tag for c in dd] == ['para', 'sect1', 'sect1']
@@ -417,16 +668,35 @@ def test_unwrap_synthetic_page_sections_promotes_and_flattens():
     assert require(versions[1].find('title')).text == 'v0.9'
 
 
-def test_unwrap_synthetic_page_sections_leaves_titled_sect1_alone():
+def test_normalize_page_sections_leaves_titled_sections_alone():
     cd = E(
         '<compounddef kind="page"><detaileddescription>'
         '<sect1 id="s"><title>Real Heading</title><sect2 id="s2"><title>Sub</title></sect2></sect1>'
         '</detaileddescription></compounddef>'
     )
-    assert fixups.unwrap_synthetic_page_sections(cd) is False
+    assert fixups.normalize_page_sections(cd) is False
     dd = require(cd.find('detaileddescription'))
     assert require(dd.find('sect1/title')).text == 'Real Heading'
     assert require(dd.find('sect1/sect2/title')).text == 'Sub'
+
+
+@pytest.mark.parametrize(
+    'sections',
+    [
+        '<sect2><title>a</title><sect4><title>b</title></sect4></sect2><sect1><title>c</title></sect1>',
+        '<sect1><sect2><title>a</title><sect3><sect4><title>b</title></sect4></sect3></sect2></sect1>'
+        '<sect1><title>c</title></sect1>',
+        '<sect1><sect2><sect3><title>a</title><sect4><title>b</title></sect4></sect3></sect2></sect1>'
+        '<sect1><title>c</title></sect1>',
+    ],
+)
+def test_normalize_page_sections_with_skipped_levels(sections):
+    cd = E(rf'<compounddef><detaileddescription>{sections}</detaileddescription></compounddef>')
+    assert fixups.normalize_page_sections(cd) is True
+    assert etree.tostring(require(cd.find('detaileddescription')), encoding='unicode') == (
+        '<detaileddescription><sect1><title>a</title><sect2><title>b</title></sect2></sect1>'
+        '<sect1><title>c</title></sect1></detaileddescription>'
+    )
 
 
 def _code(content):
@@ -466,10 +736,29 @@ def test_normalize_section_title_flattens_other_markup():
     assert require(cd.find('.//sect1/title')).text == 'A bold claim'
 
 
-def test_normalize_empty_section_title():
-    cd = E('<compounddef><detaileddescription><sect1><title/></sect1></detaileddescription></compounddef>')
+@pytest.mark.parametrize(
+    'title, expected',
+    [
+        ('', '\u200b'),
+        ('<image name="a.png"/>', '\u200b'),
+        ('<image name="a.png" alt="logo"/>', 'logo'),
+        ('<ulink url="x"><image name="a.png" alt="logo"/></ulink> <image name="b.png" alt="b"/>', 'logo b'),
+        ('<image name="a.png" alt="logo"/> Name', ' Name'),
+    ],
+)
+def test_a_section_title_without_text_is_still_a_text_after_it_is_saved(title, expected):
+    cd = E(f'<compounddef><sect1><title>{title}</title></sect1></compounddef>')
     assert fixups.normalize_section_titles(cd) is True
-    assert require(cd.find('.//sect1/title')).text == ''
+    assert etree.fromstring(etree.tostring(cd)).findtext('sect1/title') == expected
+
+
+@pytest.mark.parametrize(
+    'title, expected', [('', ''), ('The <computeroutput>x</computeroutput> flag', f'The {_code("x")} flag')]
+)
+def test_the_title_of_a_par_is_a_plain_text(title, expected):
+    cd = E(f'<compounddef><para><simplesect kind="par"><title>{title}</title></simplesect></para></compounddef>')
+    assert fixups.normalize_section_titles(cd) is bool(title)
+    assert cd.findtext('.//title') == expected
 
 
 def test_normalize_leaves_plain_titles_untouched():

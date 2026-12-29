@@ -11,19 +11,6 @@ import typing
 
 from .utils import *
 
-RX_REPO_PAIR = re.compile(r"""\s*([a-zA-Z0-9_+.-]+)\s*[/\\:,;|]\s*([a-zA-Z0-9_+.-]+)\s*""")
-
-
-def extract_user_and_repo(s) -> tuple[str, str]:
-    assert s is not None
-    s = str(s)
-    global RX_REPO_PAIR
-    m = RX_REPO_PAIR.fullmatch(s)
-    if not m:
-        raise Error(rf'could not extract user-repository pair from "{s}"')
-    return (m[1], m[2])
-
-
 # =======================================================================================================================
 # base class
 # =======================================================================================================================
@@ -33,9 +20,14 @@ class Repository:
     KEY = r''
     HOST_URI = r''
     PAGES_PATH = r''  # the part of the URI between the repository and pages like 'issues'
+    HAS_SUBGROUPS = False
 
     def __init__(self, user_and_repo: str):
-        self.user, self.repository = extract_user_and_repo(user_and_repo)
+        names = [name.strip() for name in re.split(r'[/\\:,;|]', user_and_repo)]
+        is_valid = len(names) == 2 or (len(names) > 2 and self.HAS_SUBGROUPS)
+        if not is_valid or not all(re.fullmatch(r'[a-zA-Z0-9_+.-]+', name) for name in names):
+            raise Error(rf'could not extract user-repository pair from "{user_and_repo}"')
+        self.user, self.repository = r'/'.join(names[:-1]), names[-1]
         self.uri = rf'{self.HOST_URI}/{self.user}/{self.repository}'
         self.issues_uri = rf'{self.uri}{self.PAGES_PATH}/issues'
         self.releases_uri = rf'{self.uri}{self.PAGES_PATH}/releases'
@@ -89,10 +81,11 @@ class GitLab(Repository):
     KEY = r'gitlab'
     HOST_URI = r'https://gitlab.com'
     PAGES_PATH = r'/-'
+    HAS_SUBGROUPS = True
 
     def make_pull_request_uri(self, key) -> str:
         assert key is not None
-        return rf'{self.uri}/-/merge_requests/{str(key).strip()}'
+        return rf'{self.uri}{self.PAGES_PATH}/merge_requests/{str(key).strip()}'
 
 
 # =======================================================================================================================

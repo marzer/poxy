@@ -4,7 +4,7 @@
 	This file is a manually unrolled concatenation of m.css's pygments-console.css and pygments-dark.css.
 	Most hard-coded colours have been replaced with variables that are specified in poxy-theme-***.css.
 */
-.m-code .hll { background-color: #34424d }
+.m-code .hll { background-color: var(--poxy-surface-2); }
 .m-code .c { color: var(--code-color-comments); } /* Comment */
 .m-code .n { color: var(--code-color-identifiers); } /* Name */
 .m-code .o { color: var(--code-color-operators); } /* Operator */
@@ -15,12 +15,12 @@
 .m-code .cpf { color: var(--code-color-strings); } /* Comment.PreprocFile */
 .m-code .c1 { color: var(--code-color-comments); } /* Comment.Single */
 .m-code .cs { color: var(--code-color-comments); } /* Comment.Special */
-.m-code .gd { color: #cd3431 } /* Generic.Deleted */
-.m-code .ge { color: #e6e6e6; font-style: italic } /* Generic.Emph */
-.m-code .gh { color: #ffffff; font-weight: bold } /* Generic.Heading */
-.m-code .gi { color: #3bd267 } /* Generic.Inserted */
-.m-code .gs { color: #e6e6e6; font-weight: bold } /* Generic.Strong */
-.m-code .gu { color: #5b9dd9 } /* Generic.Subheading */
+.m-code .gd { color: var(--danger-color); } /* Generic.Deleted */
+.m-code .ge { color: var(--code-color-identifiers); font-style: italic; } /* Generic.Emph */
+.m-code .gh { color: var(--code-color-identifiers); font-weight: bold; } /* Generic.Heading */
+.m-code .gi { color: var(--success-color); } /* Generic.Inserted */
+.m-code .gs { color: var(--code-color-identifiers); font-weight: bold; } /* Generic.Strong */
+.m-code .gu { color: var(--info-color); } /* Generic.Subheading */
 .m-code .k { color: var(--code-color-keywords);  } /* Keyword */
 .m-code .kc { color: var(--code-color-keywords); } /* Keyword.Constant */
 .m-code .kd { color: var(--code-color-keywords); } /* Keyword.Declaration */
@@ -58,7 +58,7 @@
 .m-code .s2 { color: var(--code-color-strings); } /* Literal.String.Double */
 .m-code .se { color: var(--code-color-escapes); } /* Literal.String.Escape */
 .m-code .sh { color: var(--code-color-strings); } /* Literal.String.Heredoc */
-.m-code .si { color: #a5c9ea } /* Literal.String.Interpol */
+.m-code .si { color: var(--code-color-escapes); } /* Literal.String.Interpol */
 .m-code .sx { color: var(--code-color-strings); } /* Literal.String.Other */
 .m-code .sr { color: var(--code-color-strings); } /* Literal.String.Regex */
 .m-code .s1 { color: var(--code-color-strings); } /* Literal.String.Single */

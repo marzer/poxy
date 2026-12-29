@@ -31,8 +31,10 @@ a fantastic live search feature. **Poxy** builds upon both by:
 -   Automatically integrating the cppreference.com doxygen tagfile
 -   Providing a number of additional built-in doxygen [`@alias` commands](docs/aliases.md)
 -   Giving more control over the HTML inline using [square-bracket tags](docs/tags.md)
--   Adding a switchable light theme
--   Adding support for C++20 concepts
+-   Adding a switchable light theme, and an [accent colour](docs/configuration.md#accent) for your project
+-   Adding a [sidebar](docs/configuration.md#sidebar) with every page, module, namespace, class and concept
+-   Showing a preview of a symbol when you hover over a link to it
+-   Adding support for C++20 concepts and `requires` clauses
 -   Adding [tabbed content blocks](docs/aliases.md#tabbed-content) (e.g. for showing the same example in multiple languages)
 -   Opening content images full-size in a [lightbox](docs/configuration.md#lightbox), and embedding [videos](docs/aliases.md#video-embeds)
 -   Adding a top-level page listing all `#defines` so they're discoverable without hunting through file docs
@@ -74,9 +76,10 @@ pip install poxy
 Poxy is a command-line application.
 
 ```
-usage: poxy [-h] [-v] [--html | --no-html] [--ppinclude <regex>] [--ppexclude <regex>] [--theme {light,dark,custom}]
-            [--threads N] [--version] [--xml | --no-xml] [--werror | --no-werror] [--drafts | --no-drafts]
-            [--bug-report] [--git-tags] [--squash-patches | --no-squash-patches] [--min-version <version>]
+usage: poxy [-h] [-v] [--html | --no-html] [--ppinclude <regex>] [--ppexclude <regex>]
+            [--theme {auto,light,dark,custom}] [--threads N] [--version] [--xml | --no-xml]
+            [--werror | --no-werror] [--drafts | --no-drafts] [--bug-report] [--git-tags]
+            [--squash-patches | --no-squash-patches] [--min-version <version>]
             [config]
 
   _ __   _____  ___   _
@@ -84,7 +87,7 @@ usage: poxy [-h] [-v] [--html | --no-html] [--ppinclude <regex>] [--ppexclude <r
  | |_) | (_) >  <| |_| |
  | .__/ \___/_/\_\\__, |
  | |               __/ |
- |_|              |___/  v0.27.1 - github.com/marzer/poxy
+ |_|              |___/  github.com/marzer/poxy
 
 Generate fancy C++ documentation.
 
@@ -97,7 +100,7 @@ options:
   --html, --no-html     specify whether HTML output is required
   --ppinclude <regex>   pattern matching HTML file names to post-process (default: all)
   --ppexclude <regex>   pattern matching HTML file names to exclude from post-processing (default: None)
-  --theme {light,dark,custom}
+  --theme {auto,light,dark,custom}
                         sets the default visual theme (default: read from config)
   --threads N           set the number of threads to use (default: automatic)
   --version             print the version and exit
@@ -120,7 +123,10 @@ The basic three-step to using Poxy is similar to Doxygen:
 
 1. Create your `poxy.toml` (Poxy's answer to the `Doxyfile`)
 2. Invoke Poxy on it: `poxy path/to/poxy.toml` (or simply `poxy` if the cwd contains the config file)
-3. See your HTML documentation `<cwd>/html`
+3. See your HTML documentation in `<cwd>/html`
+
+If you give Poxy a directory, it looks for `poxy.toml` there, and then in the `docs`, `doc` and `doxygen`
+subdirectories.
 
 <br><br>
 
@@ -152,8 +158,10 @@ This builds the default branch and the five newest versions. A version is a git 
     uncommitted changes and untracked files.
 -   Older versions do not include files that git does not track, such as generated `pages`.
 -   The versions are built in parallel. `--threads` is the limit for all of them together.
--   A version that fails is left out with a warning, or is an error with `--werror`. A failure of the default branch is
-    always an error.
+-   Each version uses its own config file, except that `warnings.treat_as_errors` is always read from the config of the
+    default branch. `--werror` and `--no-werror` override it.
+-   A version that fails is left out with a warning, or is an error if warnings are errors. A failure of the default
+    branch is always an error.
 
 ### Blogging
 
@@ -197,6 +205,8 @@ so Poxy does away with it.
 Poxy always emits HTML to `<cwd>/html` and XML to `<cwd>/xml`. You cannot use your config file to specify where any
 output will be placed - use your command-line environment for this purpose instead by changing the CWD.
 This is to eliminate nasty surprises brought on by goofy config file decisions and help with portability.
+
+A build replaces the directories that it writes: `html`, and also `xml` if you use `--xml`.
 
 #### **⚠&#xFE0F; Poxy config files are self-contained**
 

@@ -1,52 +1,124 @@
 /*
 	NOTE FOR CONTRIBUTORS
 
-	This file is for poxy-specific layout overrides (since we want to keep m.css largely unchanged
-	so as to minimize patching when contributing back to m.css upstream).
+	This file is for poxy-specific changes to the content of an article (since we want to keep m.css largely
+	unchanged so as to minimize patching when contributing back to m.css upstream).
 
 	Avoid specifying any colours here; they belong in theme-specific poxy-theme-****.css.
 */
 
-html {
-	height: 100%;
-	scroll-padding-top: 4em;
+/* ---- text ---- */
+
+main article {
+	overflow-wrap: break-word;
+}
+main article a {
+	text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
+	text-decoration-thickness: 1px;
+	text-underline-offset: 0.2em;
+}
+main article a:hover {
+	text-decoration-color: currentColor;
+}
+main article :is(p, li:not(ul.m-doc li), dl.m-doc dd, ul.m-doc li > span.m-doc) a.m-doc,
+main article :is(p, li:not(ul.m-doc li), dl.m-doc dd, ul.m-doc li > span.m-doc) a.m-doc-external {
+	text-decoration-line: underline;
+}
+a.poxy-external {
+	font-weight: normal;
+}
+a.poxy-named-requirement {
+	font-style: italic;
+}
+pre.m-code a,
+pre.m-console a {
+	font-weight: inherit !important;
+	color: inherit !important;
+}
+pre.m-code a:not(:hover),
+pre.m-console a:not(:hover) {
+	text-decoration: none;
+}
+pre.m-doc-definition a:not(:hover) {
+	text-decoration: underline;
+	text-decoration-color: color-mix(in oklab, currentColor 50%, transparent);
 }
 
-body {
-	min-height: 100%;
+/* m.css leaves headings at the sizes of the browser, where h5 and h6 are smaller than the text */
+main article h1,
+main article h2,
+main article h3,
+main article h4,
+main article h5,
+main article h6 {
+	line-height: 1.3;
+}
+main article h1 {
+	margin-top: 0;
+	font-size: 2.1rem;
+	letter-spacing: -0.02em;
+	overflow-wrap: anywhere;
+}
+main article h2 {
+	font-size: 1.5rem;
+	letter-spacing: -0.01em;
+}
+main article h3 {
+	font-size: 1.2rem;
+}
+main article h4 {
+	font-size: 1.05rem;
+}
+main article h5,
+main article h6 {
+	font-size: 1rem;
+}
+main article h2,
+main article h3,
+main article h4,
+main article h5,
+main article h6 {
+	font-weight: 600;
+}
+main article h2:not(:first-child),
+main article h3:not(:first-child) {
+	margin-top: 2.25rem;
+}
+main article h2:last-child,
+main article h3:last-child,
+main article h4:last-child,
+main article h5:last-child,
+main article h6:last-child {
+	margin-bottom: 0;
+}
+main article :is(h2, h3, h4, h5, h6) > a[href^="#"]:only-child:is(:hover, :focus-visible)::after {
+	content: "#";
+	position: absolute; /* in the text it could start a new line */
+	margin-left: 0.25em;
+	color: var(--dim-color);
+	font-weight: 400;
 }
 
-body {
-	display: flex;
-	flex-direction: column;
+main article h1 {
+	color: var(--poxy-strong-text-color);
 }
-
-body > header {
-	position: sticky;
-	top: 0;
-	left: 0;
-	right: 0;
-	z-index: 6;
+main article h2,
+main article h2 > a[href^="#"]:only-child {
+	color: var(--poxy-heading-color);
 }
-
-body > main {
-	flex: 1 0 auto;
+/* the kind of symbol */
+article h1 span.m-thin {
+	color: var(--dim-color);
+	font-weight: 400;
 }
-
-body > footer {
-	flex-shrink: 0;
+/* the namespace before the name */
+article h1 .m-breadcrumb a {
+	color: var(--poxy-heading-color);
+	font-weight: 400;
+	text-decoration: none;
 }
-
-body > header,
-body > header * {
-	white-space: nowrap;
-}
-
-a {
-	text-decoration: none !important;
-}
-a:hover {
-	text-decoration: underline !important;
+article h1 .m-breadcrumb a:is(:hover, :focus-visible) {
+	color: var(--article-heading-active-color);
 }
 
 article div > section {
@@ -59,51 +131,210 @@ article div > section > section:first-of-type {
 	margin-top: initial;
 }
 
-a.poxy-external {
-	font-weight: normal;
+.m-block li,
+.m-note li,
+section > ul li,
+section > ol li {
+	margin-bottom: 0.2rem;
 }
-pre.m-code a,
-pre.m-console a {
-	font-weight: inherit !important;
-	color: inherit !important;
+:is(.m-block, .m-note) li > :is(ul, ol) > li:first-child {
+	margin-top: 0.2rem;
 }
 
-/* nav bar */
-body > header > nav .m-thin {
-	margin-left: 0.5em;
+figure.m-figure > figcaption {
+	margin-top: initial;
+	color: var(--dim-color);
+	font-size: 0.95rem !important;
+	font-weight: initial !important;
+	text-align: center;
 }
-body > header > nav .poxy-icon img,
-body > header > nav .poxy-icon svg {
-	width: 1.5rem !important;
-	height: 1.5rem !important;
-	vertical-align: -18.5%;
+
+/* ---- code ---- */
+
+pre {
+	padding: 0.9rem 1.1rem;
+	border: 1px solid var(--poxy-border-color);
+	line-height: 1.55;
+	scrollbar-width: thin;
 }
-body > header > nav #m-navbar-collapse a.m-doc-search-icon svg {
-	width: 1.25rem !important;
-	height: 1.25rem !important;
-	vertical-align: -12.5%;
+:not(pre) > code:not([class]) {
+	padding: 0.1em 0.35em;
+	border-radius: 0.3em;
+	background-color: var(--poxy-surface-1);
 }
-body > header > nav a#m-navbar-brand svg,
-body > header > nav #m-navbar-brand a svg {
-	width: 1.75rem;
-	height: 1.75rem;
-	vertical-align: -22.5%;
-	margin-right: 0.5rem;
+:is(h1, h2, h3, h4, h5, h6, a) > code:not([class]) {
+	overflow-wrap: anywhere;
 }
-body > header > nav a.poxy-icon.theme:hover,
-body > header > nav #m-navbar-current:hover {
-	color: var(--header-link-active-color) !important;
-	border-color: var(--header-link-active-color) !important;
-	background-color: var(--header-link-active-background-color) !important;
+.m-note .m-console {
+	background-color: var(--console-background-color);
 }
-@media screen and (max-width: 768px) {
-	body > header > nav .m-thin,
-	body > header > nav .repo {
+pre.m-console {
+	scrollbar-color: color-mix(in oklab, var(--console-color) 50%, transparent) transparent;
+}
+
+/* the output of the code above it */
+pre.m-code:has(+ pre.m-console, + .poxy-copy + pre.m-console) {
+	border-bottom-left-radius: 0;
+	border-bottom-right-radius: 0;
+}
+pre.m-code + pre.m-console,
+pre.m-code + .poxy-copy + pre.m-console {
+	border-top-left-radius: 0;
+	border-top-right-radius: 0;
+}
+pre.m-code + pre.m-console,
+pre.m-code + .poxy-copy:has(+ pre.m-console) {
+	margin-top: calc(-1rem - 1px);
+}
+
+pre.poxy-impl,
+code.poxy-impl {
+	margin: 0 0.2rem !important;
+	padding: 0 !important;
+	border: none;
+	background: none;
+	color: var(--code-color-comments) !important;
+	font-weight: normal;
+}
+
+/* "Try this code on Compiler Explorer" */
+pre p.poxy-godbolt {
+	float: right;
+	height: 1.9rem; /* the same as the copy button */
+	margin: calc(-0.2rem - 1px) -1px 0 1rem;
+	padding: 0;
+	border-left: 1px solid;
+	border-color: color-mix(in oklab, var(--poxy-note-color) 35%, transparent);
+	border-radius: 0.35rem;
+	font-family: var(--font);
+	font-size: 0.85rem;
+	line-height: calc(1.9rem - 2px);
+	text-align: center;
+	text-indent: 0;
+	white-space: normal;
+}
+pre p.poxy-godbolt a.poxy-godbolt {
+	display: block;
+	padding: 0 0.6rem;
+}
+@media screen and (max-width: 767.98px) {
+	pre p.poxy-godbolt {
 		display: none;
 	}
 }
-body > header > nav a:hover {
-	text-decoration: none !important;
+
+/* ---- signatures ---- */
+
+dl.m-doc dt,
+.m-doc-details > div > h3:first-child,
+.m-doc-template,
+.m-doc-include {
+	font-family: var(--code-font);
+	font-size: 0.93rem;
+	font-weight: 400;
+	line-height: 1.55;
+	overflow-wrap: anywhere;
+}
+dl.m-doc {
+	margin-top: 0.75rem;
+}
+dl.m-doc dt {
+	padding-top: 0.6rem;
+	border-top: 1px solid var(--poxy-border-color);
+}
+dl.m-doc dd {
+	margin-bottom: 0;
+	padding: 0.15rem 0 0.7rem 1.25rem;
+}
+dl.m-doc dt:target {
+	margin-left: -1rem;
+	padding-left: 0.75rem;
+	border-left-color: var(--poxy-accent-color);
+}
+dl.m-doc dt:target + dd {
+	margin-left: -1rem;
+	padding-left: 2rem;
+	border-left-color: var(--poxy-accent-color);
+}
+dl.m-doc dt a,
+.m-doc-details h3 a,
+.m-doc-template a {
+	color: var(--poxy-accent-color);
+	font-weight: 600;
+}
+.m-doc-template {
+	color: var(--dim-color);
+}
+h1 .m-doc-template {
+	font-size: 1rem;
+	letter-spacing: 0;
+}
+
+/* m.css aligns the parameters with the text, which is lower than the name with this line height */
+span.m-doc-wrap {
+	vertical-align: top;
+}
+
+.m-doc-template-params.m-doc-template-long {
+	display: block;
+	padding-left: 1rem;
+}
+.m-doc-template-params.m-doc-template-long .m-doc-template-param::before {
+	content: "";
+	display: block;
+}
+/* the template of the parent class is already in its own page */
+.m-doc-details .m-doc-template .m-doc-template-parent,
+.m-doc-details .m-doc-template .m-doc-template-parent + br,
+section.m-doc-details div .m-table.m-fullwidth.m-flat tbody td:first-of-type wbr {
+	display: none;
+}
+
+:is(h1, h3) .m-doc-include {
+	float: right;
+	max-width: calc(100% - 16rem); /* leaves space for "template <typename" */
+	padding: 0.1rem 0.5rem;
+	border-radius: 0.35rem;
+	font-size: 0.85rem;
+	letter-spacing: 0;
+}
+:is(h1, h3) .m-doc-include * {
+	opacity: 1 !important;
+}
+:is(h1, h3) .m-doc-include .cp {
+	color: var(--dim-color);
+}
+@media screen and (max-width: 767.98px) {
+	:is(h1, h3) .m-doc-include {
+		display: table;
+		float: none;
+		max-width: none;
+		margin: 0.5rem 0 0;
+	}
+}
+
+/* ---- detail sections ---- */
+
+/* content-visibility: auto makes these faster to lay out, but links to them then stop at the wrong place */
+article section.m-doc-details > div {
+	border: 1px solid var(--poxy-border-color);
+	border-radius: var(--border-radius);
+	overflow: clip;
+}
+article section.m-doc-details > div::before {
+	display: none;
+}
+.m-doc-details > div > h3:first-child {
+	overflow-x: auto;
+	border-bottom: 1px solid var(--poxy-border-color);
+	background-color: var(--poxy-surface-1);
+}
+.m-container-inflatable > .m-row > [class*="m-col-"] section.m-doc-details > div {
+	margin-right: 0;
+	margin-left: 0;
+}
+.m-doc-details > div > :last-child {
+	margin-bottom: 0;
 }
 
 /* "Parameters", "Returns", subheadings inside description blocks, etc */
@@ -117,8 +348,8 @@ body > header > nav a:hover {
 .m-doc-details div > table.m-table td > h6,
 .m-doc-details div > table.m-table td > strong > em,
 .m-doc-details div > table.m-table td > p > strong > em {
-	font-style: normal;
 	color: var(--article-heading-color);
+	font-style: normal;
 }
 .m-doc-details div > table.m-table td > strong > em,
 .m-doc-details div > table.m-table td > p > strong > em {
@@ -128,229 +359,25 @@ body > header > nav a:hover {
 .m-doc-details div > table.m-table td > p:not(:first-child) > strong > em {
 	margin-top: 1rem;
 }
-
-/* index page badges */
-#poxy-badges {
-	--extra-width: 2rem;
-
-	text-align: center;
-	line-height: 1.75rem;
-	padding-bottom: 1.25rem;
-	margin-left: calc(var(--extra-width) * -0.5);
-	margin-right: calc(var(--extra-width) * -0.5);
-	margin-top: -0.5rem;
+.m-doc-details table.m-table.m-fullwidth td:first-child {
+	font-family: var(--code-font);
+	font-size: 0.93rem;
 }
-#poxy-badges > span {
-	display: inline-block;
+.m-doc-details table.m-table.m-flat th,
+.m-doc-details table.m-table.m-flat td {
+	padding: 0.5rem 1rem 0.5rem 0;
+	border-width: 1px 0 0;
 }
-#poxy-badges > span > a,
-#poxy-badges > span > svg,
-#poxy-badges > span > img {
-	margin-left: 0.2rem;
-	margin-right: 0.2rem;
+.m-doc-details table.m-table.m-flat thead tr:first-child th,
+.m-doc-details table.m-table.m-flat thead tr:first-child td {
+	border-top: none;
+}
+.m-doc-details table.m-table.m-flat tbody tr:is(:hover, :focus-within) > * {
+	background: none;
 }
 
-/* page category subheading ("module" etc) */
-h1 span.m-thin {
-	color: var(--dim-color);
-}
+/* ---- the current target ---- */
 
-/* banner on index page */
-#poxy-main-banner {
-	margin-left: -1rem !important;
-	margin-right: -1rem !important;
-	margin-top: -1.75rem !important;
-	max-width: calc(100% + 2rem) !important;
-}
-@media (min-width: 992px) {
-	svg#poxy-main-banner.poxy-injected-svg {
-		padding: 1.5rem;
-	}
-}
-@media (min-width: 300px) and (max-width: 992px) {
-	svg#poxy-main-banner.poxy-injected-svg {
-		padding: 1rem;
-	}
-}
-
-/* include <blah.h> */
-.m-doc-details div h3 {
-	overflow: auto;
-}
-h1 .m-doc-include,
-h3 .m-doc-include {
-	float: right;
-}
-h1 .m-doc-include *,
-h3 .m-doc-include * {
-	opacity: 1 !important;
-}
-h1 .m-doc-include .cp,
-h3 .m-doc-include .cp {
-	color: var(--dim-color);
-}
-
-/* "Try this code on Compiler Explorer" */
-pre .poxy-godbolt,
-code .poxy-godbolt {
-	font-family: "Source Sans Pro", sans-serif;
-}
-pre p.poxy-godbolt,
-code p.poxy-godbolt {
-	text-align: center;
-	padding: 0rem;
-	text-indent: 0rem;
-	float: right;
-}
-pre p.poxy-godbolt a.poxy-godbolt,
-code p.poxy-godbolt a.poxy-godbolt {
-	padding: 0.5rem;
-	display: inline-block;
-}
-@media screen and (max-width: 768px) {
-	pre p.poxy-godbolt,
-	code p.poxy-godbolt {
-		display: none;
-	}
-}
-
-/* sub-headings that are the last thing in a block */
-h2:last-child,
-h3:last-child,
-h4:last-child,
-h5:last-child,
-h6:last-child {
-	margin-bottom: 0rem;
-}
-
-/* images in detail sections */
-.m-doc-details table img.m-image {
-	margin-left: inherit;
-}
-
-/* wide screens with room for a floating TOC */
-@media screen and (min-width: 1300px) {
-	:root {
-		--wide-page-left-offset: -160px;
-	}
-	#poxy-toc {
-		position: fixed;
-		top: 5rem;
-		left: calc(50% + 470px + var(--wide-page-left-offset));
-		min-width: 200px;
-		z-index: 5;
-		margin: 0px 20px 0px 0px !important;
-		background-color: var(--background-color);
-		overflow-y: auto;
-		max-height: calc(100% - 7rem);
-	}
-	/* the shadows widen the background without moving the text */
-	#poxy-toc a[aria-current] {
-		color: var(--poxy-toc-current-color);
-		background-color: var(--poxy-toc-current-background-color);
-		border-radius: 0.2rem;
-		box-shadow:
-			-0.3rem 0 0 var(--poxy-toc-current-background-color),
-			0.3rem 0 0 var(--poxy-toc-current-background-color);
-		-webkit-box-decoration-break: clone;
-		box-decoration-break: clone;
-	}
-	header nav > .m-container,
-	footer nav > .m-container {
-		width: 100%;
-	}
-	main article > .m-container > .m-row {
-		margin-left: var(--wide-page-left-offset);
-		margin-right: calc(var(--wide-page-left-offset) * -1);
-	}
-}
-
-/* 'dim' blocks and notes */
-.m-block.m-dim pre.m-code,
-.m-note.m-dim pre.m-code {
-	opacity: 0.85;
-}
-
-/* lists */
-.m-block li,
-.m-note li,
-section > ul li,
-section > ol li {
-	margin-bottom: 0.2rem;
-}
-.m-block li:last-child,
-.m-note li:last-child,
-section > ul li:last-child,
-section > ol li:last-child {
-	margin-bottom: initial;
-}
-
-/* nested lists */
-.m-block li > ul > li:first-child,
-.m-note li > ul > li:first-child,
-.m-block li > ol > li:first-child,
-.m-note li > ol > li:first-child {
-	margin-top: 0.2rem;
-}
-
-/* detail sections */
-article section.m-doc-details > div > h3:first-child {
-	background-color: var(--detail-section-header-color);
-}
-article section.m-doc-details > div::before {
-	border-color: var(--detail-section-header-color);
-	background-color: var(--detail-section-background-color);
-}
-
-/* namespace/class/struct etc prefixes in treeviews */
-ul.m-doc > li.m-doc-collapsible,
-ul.m-doc > li.m-doc-collapsible > a:first-child,
-ul.m-doc > li.m-doc-collapsible li {
-	color: var(--dim-link-color) !important;
-}
-
-/* code blocks w/ output examples */
-pre.m-code + pre.m-console {
-	margin-top: -1rem;
-	font-size: 0.8rem;
-}
-.m-note pre.m-code + pre.m-console {
-	color: var(--console-color);
-	background-color: var(--console-background-color);
-}
-
-/* code blocks - implementation details */
-pre.poxy-impl,
-code.poxy-impl {
-	color: var(--code-color-comments) !important;
-	padding: 0rem !important;
-	margin: 0rem 0.2rem !important;
-	font-weight: normal;
-}
-
-/* article left-borders when set as the current target */
-article section:target > .m-code,
-article section:target > .m-console,
-article section:target > .m-note,
-article section:target > .m-block,
-article section:target > .m-container-inflate > .m-code,
-article section:target > .m-container-inflate > .m-console,
-article section:target > .m-container-inflate > .m-note,
-article section:target > .m-container-inflate > .m-block,
-article section:target section.m-doc-details > div > h3:first-child,
-article section.m-doc-details:target > div > h3:first-child {
-	border-color: var(--article-heading-color) !important;
-}
-article section:target section.m-doc-details > div > h3:first-child {
-	border-left-style: solid;
-	border-left-width: 0.25rem;
-}
-
-/*
-	make the anchor-target highlight actually noticeable: a one-shot background flash
-	on arrival (fades out on its own) plus a bolder, more vivid left bar that persists
-	as a "you are here" marker. the thin line m.css gives you is too easy to miss.
-*/
 @keyframes poxy-target-flash {
 	from {
 		background-color: var(--poxy-target-flash-color);
@@ -359,106 +386,234 @@ article section:target section.m-doc-details > div > h3:first-child {
 		background-color: transparent;
 	}
 }
-article section:target,
-article section.m-doc-details:target > div {
+article section:not(.m-doc-details):target,
+article section.m-doc-details:target > div,
+dl.m-doc dt:target,
+dl.m-doc dt:target + dd {
 	animation: poxy-target-flash 2s ease-out 1;
 }
-article section:target {
-	border-left-width: 0.35rem;
-	border-left-color: var(--poxy-target-bar-color);
+article section:not(.m-doc-details):target {
+	border-left-color: var(--poxy-accent-color);
 }
-article section.m-doc-details:target > div > h3:first-child {
-	border-left-color: var(--poxy-target-bar-color) !important;
+article section.m-doc-details:target > div {
+	border-color: var(--poxy-accent-color);
+	box-shadow: 0 0 0 1px var(--poxy-accent-color);
 }
-/* the flash lightens the background, which washes out the low-contrast dim text used for
-   summary briefs (especially in the dark theme). brighten that text in sync with the flash
-   and let it settle back to dim as the flash fades, so it stays readable throughout. */
-@keyframes poxy-target-text-restore {
-	from {
-		color: var(--color);
-	}
-	to {
-		color: var(--dim-color);
-	}
+.m-container-inflatable section.m-doc-details:target > div > h3:first-child,
+.m-container-inflatable section.m-doc-details:target section > div > h3:first-child {
+	margin-left: -1rem;
+	padding-left: 1rem;
+	border-left: none;
 }
-article section:target .m-doc-template,
-article section:target dl.m-doc dd,
-article section:target ul.m-doc li > span.m-doc {
-	animation: poxy-target-text-restore 2s ease-out 1;
+article section:target > :is(.m-code, .m-console, .m-note, .m-block),
+article section:target :is(section, .m-container-inflate) > :is(.m-code, .m-console, .m-note, .m-block) {
+	border-color: var(--poxy-accent-color) !important;
 }
 
-/* 'filled' labels */
+/* ---- trees of symbols ---- */
+
+ul.m-doc {
+	margin-left: 0.4rem;
+	padding-left: 1.1rem;
+	border-left-color: var(--poxy-border-color);
+}
+ul.m-doc li,
+ul.m-doc li.m-doc-expansible,
+ul.m-doc li.m-doc-collapsible {
+	margin: 0.15rem 0;
+	padding-left: 0;
+	text-indent: 0;
+}
+ul.m-doc li.m-doc-expansible > ul.m-doc,
+ul.m-doc li.m-doc-collapsible > ul.m-doc {
+	margin-left: -0.7rem;
+	padding-left: 1.6rem;
+}
+/* the chevrons, also of the sidebar and the table of contents */
+ul.m-doc li:is(.m-doc-expansible, .m-doc-collapsible) > a:first-child::before,
+#poxy-sidebar li > button::before,
+#poxy-toc h3 > button::after {
+	content: "";
+	width: 0.35rem;
+	height: 0.35rem;
+	border: solid currentColor;
+	border-width: 0 1.5px 1.5px 0;
+	transform: rotate(-45deg);
+	transition: transform 0.12s;
+}
+ul.m-doc li.m-doc-collapsible > a:first-child::before,
+#poxy-sidebar li > button[aria-expanded="true"]::before,
+#poxy-toc h3 > button[aria-expanded="true"]::after {
+	transform: rotate(45deg);
+}
+ul.m-doc li:is(.m-doc-expansible, .m-doc-collapsible) > a:first-child::before {
+	margin: 0 0.65rem 0.15rem -1rem;
+	border-color: var(--dim-color);
+	background: none;
+}
+ul.m-doc:not(ul ul) {
+	margin-left: 0;
+	border-left: none;
+}
+ul.m-doc li > span.m-doc {
+	margin-left: 0.4rem;
+}
+/* the word before the name, such as "class" */
+ul.m-doc li:is(.m-doc-expansible, .m-doc-collapsible) > a:first-child,
+ul.m-doc li:not(.m-doc-expansible, .m-doc-collapsible) {
+	color: var(--dim-color);
+}
+
+/* ---- notes, blocks and labels ---- */
+
+.m-note,
+.m-label {
+	--poxy-note-color: var(--dim-color);
+}
+.m-primary {
+	--poxy-note-color: var(--primary-color);
+}
+.m-success {
+	--poxy-note-color: var(--success-color);
+}
+.m-warning {
+	--poxy-note-color: var(--warning-color);
+}
+.m-danger {
+	--poxy-note-color: var(--danger-color);
+}
+.m-info {
+	--poxy-note-color: var(--info-color);
+}
+.m-special {
+	--poxy-note-color: var(--special-color);
+}
+.m-note {
+	padding: 0.9rem 1.1rem;
+	border: 1px solid color-mix(in oklab, var(--poxy-note-color) 35%, transparent);
+	border-left: 0.25rem solid var(--poxy-note-color);
+}
+.m-note > h3:first-child,
+.m-note > h4:first-child {
+	margin-bottom: 0.35rem;
+	color: var(--poxy-note-color);
+	font-size: 1rem;
+	font-weight: 600;
+}
+.m-note.m-primary > :is(h3, h4):first-child {
+	color: var(--primary-filled-link-color);
+}
+.m-note.m-dim {
+	border-left-width: 1px;
+}
+.m-note.m-dim,
+.m-note.m-default {
+	border-color: var(--poxy-border-color);
+}
+
+.m-label {
+	font-weight: 600;
+}
 .m-label:not(.m-flat) {
 	color: var(--background-color) !important;
 }
+.m-label.m-flat,
+.m-doc-details h3 .m-label:not(.m-flat) {
+	border-color: transparent;
+	background-color: color-mix(in oklab, var(--poxy-note-color) var(--poxy-fill), transparent);
+	color: color-mix(in oklab, var(--poxy-note-color) 80%, var(--poxy-strong-text-color)) !important;
+}
+:is(dl.m-doc dt, .m-doc-details h3) .m-label {
+	font-family: var(--font);
+	letter-spacing: 0.02em;
+}
 
-/* figures with captions */
-figure.m-figure > figcaption {
-	font-weight: initial !important;
-	font-size: 1rem !important;
+/* links in blocks that have a coloured text and no background */
+:is(.m-success, .m-warning, .m-danger, .m-info, .m-special):not(.m-note, .m-button) a {
+	color: var(--poxy-note-color);
+}
+:is(.m-success, .m-warning, .m-danger, .m-info, .m-special):not(.m-note, .m-button) a:is(:hover, :focus, :active) {
+	color: var(--poxy-strong-text-color);
+}
+
+/* ---- tables ---- */
+
+article table.m-table {
+	border-collapse: separate;
+	border-spacing: 0;
+}
+article table.m-table th,
+article table.m-table td {
+	border-width: 1px 0 0;
+}
+article table.m-table:not(.m-flat) {
+	display: block; /* so that it can scroll */
+	width: fit-content;
+	max-width: 100%;
+	border: 1px solid var(--poxy-border-color);
+	border-radius: var(--border-radius);
+	overflow-x: auto;
+	scrollbar-width: thin;
+}
+article table.m-table.m-fullwidth:not(.m-flat) {
+	width: 100%;
+}
+article table.m-table:not(.m-flat) thead th,
+article table.m-table:not(.m-flat) thead td {
+	background-color: var(--poxy-surface-1);
+}
+article table.m-table:not(.m-flat) > :first-child > tr:first-child > th,
+article table.m-table:not(.m-flat) > :first-child > tr:first-child > td {
+	border-top: none;
+}
+.m-doc-details table img.m-image {
+	margin-left: inherit;
+}
+
+/* the parameters, enumerators etc. of a symbol */
+article table.m-table.m-fullwidth.m-flat td:last-child {
+	overflow-wrap: anywhere;
+}
+article table.m-table.m-fullwidth.m-flat td > pre {
+	contain: inline-size; /* a long line must not make the table wider */
+}
+@media screen and (max-width: 767.98px) {
+	/* the description is below the name */
+	article table.m-table.m-fullwidth.m-flat,
+	article table.m-table.m-fullwidth.m-flat > *,
+	article table.m-table.m-fullwidth.m-flat > * > tr,
+	article table.m-table.m-fullwidth.m-flat > * > tr > * {
+		display: block;
+		width: auto !important; /* m.css has inline styles */
+		overflow-wrap: anywhere;
+	}
+	article table.m-table.m-fullwidth.m-flat > * > tr > :not(:first-child) {
+		padding-top: 0;
+		border-top: none;
+	}
+	article table.m-table.m-fullwidth.m-flat > * > tr > :empty {
+		display: none;
+	}
+}
+
+/* ---- the main page ---- */
+
+#poxy-main-banner {
+	max-width: 100%;
+	margin-bottom: 1rem;
+}
+#poxy-badges {
+	padding-bottom: 1.25rem;
+	line-height: 1.75rem;
 	text-align: center;
-	margin-top: initial;
 }
-
-/* links in transparent 'success' blocks */
-.m-success:not(.m-note, .m-button) a {
-	color: var(--success-color);
+#poxy-badges > span {
+	display: inline-block;
 }
-.m-success:not(.m-note, .m-button) a:hover,
-.m-success:not(.m-note, .m-button) a:focus,
-.m-success:not(.m-note, .m-button) a:active {
-	color: var(--success-link-active-color);
-}
-
-/* links in transparent 'warning' blocks */
-.m-warning:not(.m-note, .m-button) a {
-	color: var(--warning-color);
-}
-.m-warning:not(.m-note, .m-button) a:hover,
-.m-warning:not(.m-note, .m-button) a:focus,
-.m-warning:not(.m-note, .m-button) a:active {
-	color: var(--warning-link-active-color);
-}
-
-/* links in transparent 'danger' blocks */
-.m-danger:not(.m-note, .m-button) a {
-	color: var(--danger-color);
-}
-.m-danger:not(.m-note, .m-button) a:hover,
-.m-danger:not(.m-note, .m-button) a:focus,
-.m-danger:not(.m-note, .m-button) a:active {
-	color: var(--danger-link-active-color);
-}
-
-/* links in transparent 'info' blocks */
-.m-info:not(.m-note, .m-button) a {
-	color: var(--info-color);
-}
-.m-info:not(.m-note, .m-button) a:hover,
-.m-info:not(.m-note, .m-button) a:focus,
-.m-info:not(.m-note, .m-button) a:active {
-	color: var(--info-link-active-color);
-}
-
-/* breaking overlong template<> definitions over multiple lines */
-.m-doc-template-params.m-doc-template-long {
-	display: block;
-	padding-left: 1rem;
-}
-.m-doc-template-params.m-doc-template-long .m-doc-template-param:before {
-	content: "";
-	display: block;
-}
-
-/* hiding the 'parent' template info in details blocks */
-.m-doc-details .m-doc-template .m-doc-template-parent,
-.m-doc-details .m-doc-template .m-doc-template-parent + br {
-	display: none;
-}
-
-/* killing <wbr> tags in function details table template lists */
-section.m-doc-details div .m-table.m-fullwidth.m-flat tbody td:first-of-type wbr {
-	display: none;
+#poxy-badges > span > a,
+#poxy-badges > span > svg,
+#poxy-badges > span > img {
+	margin: 0 0.2rem;
 }
 
 /* support for those pretty "about the author" blocks as seen in other m.css pages */
@@ -469,169 +624,11 @@ section.m-doc-details div .m-table.m-fullwidth.m-flat tbody td:first-of-type wbr
 	display: block;
 	padding-top: 0.5rem;
 }
-.poxy-about-the-author img.poxy-icon,
-.poxy-about-the-author svg.poxy-icon {
+.poxy-about-the-author :is(img, svg).poxy-icon {
 	max-width: 1.5rem;
 	max-height: 1.5rem;
 	margin-right: 0.5rem;
 }
-
-/* sponsorship links */
-header nav #m-navbar-collapse li a.sponsor:hover {
-	border-color: var(--sponsor-color) !important;
-}
-header nav a.sponsor:hover,
-footer nav a.sponsor:hover,
 a.poxy-icon.sponsor:hover {
-	color: var(--sponsor-color) !important;
-}
-
-/* C++ named requirement links */
-main article a.poxy-named-requirement {
-	font-style: italic;
-}
-
-/*
-	modern depth + spacing
-	(elevation/border colours come from the --poxy-shadow-* / --poxy-card-border-color theme vars)
-*/
-
-/* lift the sticky header off the page */
-body > header > nav {
-	box-shadow: var(--poxy-header-shadow);
-}
-
-/* translucent sticky header with a backdrop blur, so page content frosts through it on scroll
-   (skip the landing/cover navbars, which are deliberately transparent over a hero image) */
-body > header > nav:not(.m-navbar-landing):not(.m-navbar-cover) {
-	background-color: var(--poxy-header-bg-translucent);
-	-webkit-backdrop-filter: blur(10px);
-	backdrop-filter: blur(10px);
-}
-
-/* give the footer a defined top edge + a little more air so it reads as its own region
-   (otherwise the light-theme footer is nearly the same colour as the page above it) */
-body > footer > nav {
-	border-top: 1px solid var(--poxy-footer-border-color);
-	padding-top: 1.5rem;
-	padding-bottom: 1.5rem;
-}
-
-/* code + console blocks: defined edge + subtle elevation */
-pre.m-code,
-pre.m-console {
-	border: 1px solid var(--poxy-card-border-color);
-	box-shadow: var(--poxy-shadow-sm);
-}
-pre.m-console {
-	border-color: transparent;
-}
-/* code/console nested in notes shouldn't double up the elevation */
-.m-note pre.m-code,
-.m-note pre.m-console {
-	box-shadow: none;
-}
-
-/* notes (admonitions): RTD-style left accent bar + raised card */
-.m-note {
-	box-shadow: var(--poxy-shadow-sm);
-	border-left: 0.3rem solid var(--dim-color);
-}
-.m-note > h4:first-child {
-	font-weight: 600;
-	margin-bottom: 0.5rem;
-}
-.m-note.m-primary {
-	border-left-color: var(--primary-color);
-}
-.m-note.m-success {
-	border-left-color: var(--success-color);
-}
-.m-note.m-warning {
-	border-left-color: var(--warning-color);
-}
-.m-note.m-danger {
-	border-left-color: var(--danger-color);
-}
-.m-note.m-info {
-	border-left-color: var(--info-color);
-}
-.m-note.m-special {
-	border-left-color: var(--special-color);
-}
-
-/* function/class detail sections read as raised cards */
-article section.m-doc-details > div {
-	box-shadow: var(--poxy-shadow-md);
-	border-radius: var(--border-radius);
-	overflow: hidden; /* clip the square-cornered header fill to the rounded corners */
-}
-
-/* tables: lift and round, clip the corners */
-article table.m-table {
-	box-shadow: var(--poxy-shadow-sm);
-	border-radius: var(--border-radius);
-	border-collapse: separate;
-	border-spacing: 0;
-	overflow: hidden;
-}
-article table.m-table:not(.m-flat) thead th,
-article table.m-table:not(.m-flat) thead td {
-	background-color: var(--detail-section-header-color);
-}
-article table.m-table.m-flat {
-	box-shadow: none;
-	border-radius: 0;
-}
-
-/*
-	heading scale + clearance
-
-	m.css leaves article headings at the browser's UA sizes, so h4 collapses to
-	body size and h5/h6 actually end up *smaller* than the surrounding text. give
-	them an explicit scale that always stays above body size, leaning on weight to
-	keep the smaller levels distinct, plus a little more air above section headings.
-*/
-main article h1 {
-	font-size: 2.2rem;
-}
-main article h2 {
-	font-size: 1.6rem;
-}
-main article h3 {
-	font-size: 1.3rem;
-}
-main article h4 {
-	font-size: 1.15rem;
-}
-main article h5 {
-	font-size: 1.05rem;
-}
-main article h6 {
-	font-size: 1rem;
-}
-main article h5,
-main article h6 {
-	font-weight: 700;
-}
-/* headings use a tight line-height, not the loose body one - also stops the nested
-   inline-block signature spans (.m-doc-wrap, vertical-align: text-top) from stair-stepping
-   down the line, which the larger body line-height was exaggerating. the same wrap spans
-   appear in function summary signatures (dl.m-doc dt), so tighten those too. */
-main article h1,
-main article h2,
-main article h3,
-main article h4,
-main article h5,
-main article h6,
-main article dl.m-doc dt {
-	line-height: 1.25;
-}
-
-/* more clearance above section headings, but only when they follow sibling content;
-   a heading that is the first child of a container (section, TOC block, detail card)
-   gets no extra gap (the container's own spacing handles it) */
-main article h2:not(:first-child),
-main article h3:not(:first-child) {
-	margin-top: 2.25rem;
+	color: var(--sponsor-color);
 }

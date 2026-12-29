@@ -4,7 +4,7 @@
 		<compoundname>foo::widget</compoundname>
 		<includes local="no">a.hpp</includes>
 		<sectiondef kind="public-attrib">
-			<memberdef kind="variable" id="structfoo_1_1widget_poxyhash0" prot="public" static="no" mutable="no">
+			<memberdef kind="variable" id="structfoo_1_1widget_1value" prot="public" static="no" mutable="no">
 				<type>int</type>
 				<definition>int foo::widget::value</definition>
 				<argsstring/>
@@ -24,7 +24,7 @@
 		<detaileddescription></detaileddescription>
 		<location file="foo.hpp" line="13" column="1" bodyfile="foo.hpp" bodystart="14" bodyend="16"/>
 		<listofallmembers>
-			<member refid="structfoo_1_1widget_poxyhash0" prot="public" virt="non-virtual">
+			<member refid="structfoo_1_1widget_1value" prot="public" virt="non-virtual">
 				<scope>foo::widget</scope>
 				<name>value</name>
 			</member>

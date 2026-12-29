@@ -3,7 +3,7 @@
 	<compounddef id="classouter_1_1fully__undocumented" kind="class" language="C++" prot="public">
 		<compoundname>outer::fully_undocumented</compoundname>
 		<sectiondef kind="public-func">
-			<memberdef kind="function" id="classouter_1_1fully__undocumented_poxyhash0" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
+			<memberdef kind="function" id="classouter_1_1fully__undocumented_1undocumented_method" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
 				<type>void</type>
 				<definition>void outer::fully_undocumented::undocumented_method</definition>
 				<argsstring>()</argsstring>
@@ -19,7 +19,7 @@
 		<detaileddescription></detaileddescription>
 		<location file="src/code.h" line="27" column="1" bodyfile="src/code.h" bodystart="28" bodyend="31"/>
 		<listofallmembers>
-			<member refid="classouter_1_1fully__undocumented_poxyhash0" prot="public" virt="non-virtual">
+			<member refid="classouter_1_1fully__undocumented_1undocumented_method" prot="public" virt="non-virtual">
 				<scope>outer::fully_undocumented</scope>
 				<name>undocumented_method</name>
 			</member>

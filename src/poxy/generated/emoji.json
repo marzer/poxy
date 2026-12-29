@@ -1831,9 +1831,60 @@
         128145,
         "https://github.githubassets.com/images/icons/emoji/unicode/1f491.png?v8"
     ],
+    "couple_with_heart_man_man": [
+        [
+            128104,
+            10084,
+            128104
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-2764-1f468.png?v8"
+    ],
+    "couple_with_heart_woman_man": [
+        [
+            128105,
+            10084,
+            128104
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f469-2764-1f468.png?v8"
+    ],
+    "couple_with_heart_woman_woman": [
+        [
+            128105,
+            10084,
+            128105
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f469-2764-1f469.png?v8"
+    ],
     "couplekiss": [
         128143,
         "https://github.githubassets.com/images/icons/emoji/unicode/1f48f.png?v8"
+    ],
+    "couplekiss_man_man": [
+        [
+            128104,
+            10084,
+            128139,
+            128104
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-2764-1f48b-1f468.png?v8"
+    ],
+    "couplekiss_man_woman": [
+        [
+            128105,
+            10084,
+            128139,
+            128104
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f469-2764-1f48b-1f468.png?v8"
+    ],
+    "couplekiss_woman_woman": [
+        [
+            128105,
+            10084,
+            128139,
+            128105
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f469-2764-1f48b-1f469.png?v8"
     ],
     "cow": [
         128046,
@@ -2404,6 +2455,18 @@
         128282,
         "https://github.githubassets.com/images/icons/emoji/unicode/1f51a.png?v8"
     ],
+    "england": [
+        [
+            127988,
+            917607,
+            917602,
+            917605,
+            917614,
+            917607,
+            917631
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f3f4-e0067-e0062-e0065-e006e-e0067-e007f.png?v8"
+    ],
     "envelope": [
         9993,
         "https://github.githubassets.com/images/icons/emoji/unicode/2709.png?v8"
@@ -2616,12 +2679,122 @@
         ],
         "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f466.png?v8"
     ],
+    "family_man_boy_boy": [
+        [
+            128104,
+            128102,
+            128102
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f466-1f466.png?v8"
+    ],
     "family_man_girl": [
         [
             128104,
             128103
         ],
         "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f467.png?v8"
+    ],
+    "family_man_girl_boy": [
+        [
+            128104,
+            128103,
+            128102
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f467-1f466.png?v8"
+    ],
+    "family_man_girl_girl": [
+        [
+            128104,
+            128103,
+            128103
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f467-1f467.png?v8"
+    ],
+    "family_man_man_boy": [
+        [
+            128104,
+            128104,
+            128102
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f468-1f466.png?v8"
+    ],
+    "family_man_man_boy_boy": [
+        [
+            128104,
+            128104,
+            128102,
+            128102
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f468-1f466-1f466.png?v8"
+    ],
+    "family_man_man_girl": [
+        [
+            128104,
+            128104,
+            128103
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f468-1f467.png?v8"
+    ],
+    "family_man_man_girl_boy": [
+        [
+            128104,
+            128104,
+            128103,
+            128102
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f468-1f467-1f466.png?v8"
+    ],
+    "family_man_man_girl_girl": [
+        [
+            128104,
+            128104,
+            128103,
+            128103
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f468-1f467-1f467.png?v8"
+    ],
+    "family_man_woman_boy": [
+        [
+            128104,
+            128105,
+            128102
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f469-1f466.png?v8"
+    ],
+    "family_man_woman_boy_boy": [
+        [
+            128104,
+            128105,
+            128102,
+            128102
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f469-1f466-1f466.png?v8"
+    ],
+    "family_man_woman_girl": [
+        [
+            128104,
+            128105,
+            128103
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f469-1f467.png?v8"
+    ],
+    "family_man_woman_girl_boy": [
+        [
+            128104,
+            128105,
+            128103,
+            128102
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f469-1f467-1f466.png?v8"
+    ],
+    "family_man_woman_girl_girl": [
+        [
+            128104,
+            128105,
+            128103,
+            128103
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f468-1f469-1f467-1f467.png?v8"
     ],
     "family_woman_boy": [
         [
@@ -2630,12 +2803,79 @@
         ],
         "https://github.githubassets.com/images/icons/emoji/unicode/1f469-1f466.png?v8"
     ],
+    "family_woman_boy_boy": [
+        [
+            128105,
+            128102,
+            128102
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f469-1f466-1f466.png?v8"
+    ],
     "family_woman_girl": [
         [
             128105,
             128103
         ],
         "https://github.githubassets.com/images/icons/emoji/unicode/1f469-1f467.png?v8"
+    ],
+    "family_woman_girl_boy": [
+        [
+            128105,
+            128103,
+            128102
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f469-1f467-1f466.png?v8"
+    ],
+    "family_woman_girl_girl": [
+        [
+            128105,
+            128103,
+            128103
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f469-1f467-1f467.png?v8"
+    ],
+    "family_woman_woman_boy": [
+        [
+            128105,
+            128105,
+            128102
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f469-1f469-1f466.png?v8"
+    ],
+    "family_woman_woman_boy_boy": [
+        [
+            128105,
+            128105,
+            128102,
+            128102
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f469-1f469-1f466-1f466.png?v8"
+    ],
+    "family_woman_woman_girl": [
+        [
+            128105,
+            128105,
+            128103
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f469-1f469-1f467.png?v8"
+    ],
+    "family_woman_woman_girl_boy": [
+        [
+            128105,
+            128105,
+            128103,
+            128102
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f469-1f469-1f467-1f466.png?v8"
+    ],
+    "family_woman_woman_girl_girl": [
+        [
+            128105,
+            128105,
+            128103,
+            128103
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f469-1f469-1f467-1f467.png?v8"
     ],
     "farmer": [
         [
@@ -5813,6 +6053,14 @@
         128532,
         "https://github.githubassets.com/images/icons/emoji/unicode/1f614.png?v8"
     ],
+    "people_holding_hands": [
+        [
+            129489,
+            129309,
+            129489
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f9d1-1f91d-1f9d1.png?v8"
+    ],
     "people_hugging": [
         129730,
         "https://github.githubassets.com/images/icons/emoji/unicode/1fac2.png?v8"
@@ -6784,6 +7032,18 @@
     "scorpius": [
         9807,
         "https://github.githubassets.com/images/icons/emoji/unicode/264f.png?v8"
+    ],
+    "scotland": [
+        [
+            127988,
+            917607,
+            917602,
+            917619,
+            917603,
+            917620,
+            917631
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f3f4-e0067-e0062-e0073-e0063-e0074-e007f.png?v8"
     ],
     "scream": [
         128561,
@@ -8339,6 +8599,18 @@
     "waffle": [
         129479,
         "https://github.githubassets.com/images/icons/emoji/unicode/1f9c7.png?v8"
+    ],
+    "wales": [
+        [
+            127988,
+            917607,
+            917602,
+            917623,
+            917612,
+            917619,
+            917631
+        ],
+        "https://github.githubassets.com/images/icons/emoji/unicode/1f3f4-e0067-e0062-e0077-e006c-e0073-e007f.png?v8"
     ],
     "walking": [
         128694,

@@ -4,7 +4,7 @@
 		<compoundname>widget</compoundname>
 		<includes local="no">widgets.h</includes>
 		<sectiondef kind="public-attrib">
-			<memberdef kind="variable" id="structwidget_poxyhash0" prot="public" static="no" mutable="no">
+			<memberdef kind="variable" id="structwidget_1value" prot="public" static="no" mutable="no">
 				<type>int</type>
 				<definition>int widget::value</definition>
 				<argsstring/>
@@ -19,7 +19,7 @@
 			</memberdef>
 		</sectiondef>
 		<sectiondef kind="public-func">
-			<memberdef kind="function" id="structwidget_poxyhash1" prot="public" static="no" const="no" explicit="no" inline="no" noexcept="yes" virt="non-virtual">
+			<memberdef kind="function" id="structwidget_1reset" prot="public" static="no" const="no" explicit="no" inline="no" noexcept="yes" virt="non-virtual">
 				<type>void</type>
 				<definition>void widget::reset</definition>
 				<argsstring>() noexcept</argsstring>
@@ -39,11 +39,11 @@
 		<detaileddescription></detaileddescription>
 		<location file="src/widgets.h" line="4" column="1" bodyfile="src/widgets.h" bodystart="5" bodyend="11"/>
 		<listofallmembers>
-			<member refid="structwidget_poxyhash1" prot="public" virt="non-virtual">
+			<member refid="structwidget_1reset" prot="public" virt="non-virtual">
 				<scope>widget</scope>
 				<name>reset</name>
 			</member>
-			<member refid="structwidget_poxyhash0" prot="public" virt="non-virtual">
+			<member refid="structwidget_1value" prot="public" virt="non-virtual">
 				<scope>widget</scope>
 				<name>value</name>
 			</member>

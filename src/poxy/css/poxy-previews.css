@@ -1,0 +1,120 @@
+/*
+	The card that shows a symbol when the pointer rests on a link to it, and the copy button of a code block.
+*/
+
+#poxy-preview {
+	position: fixed;
+	z-index: 8;
+	width: max-content;
+	max-width: min(34rem, calc(100vw - 1rem));
+	padding: 0.75rem 1rem;
+	border: 1px solid var(--poxy-border-color);
+	border-radius: var(--border-radius);
+	background-color: var(--poxy-raised-color);
+	box-shadow: var(--poxy-shadow-lg);
+	pointer-events: none;
+}
+#poxy-preview,
+#poxy-search-preview {
+	font-size: 0.9rem;
+	line-height: 1.5;
+}
+#poxy-preview code,
+#poxy-search-preview code {
+	display: -webkit-box;
+	overflow: hidden;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 4;
+	line-clamp: 4;
+	padding: 0;
+	background: none;
+	overflow-wrap: anywhere;
+	white-space: pre-wrap;
+}
+#poxy-preview code {
+	-webkit-line-clamp: 12;
+	line-clamp: 12;
+}
+#poxy-preview p,
+#poxy-search-preview p {
+	margin: 0.35rem 0 0;
+	color: var(--dim-color);
+}
+
+/* a sibling before the code, because in the code it would scroll */
+.poxy-copy {
+	display: flow-root;
+	position: relative;
+	height: 0;
+}
+.m-container-inflatable :is(.m-row > [class*="m-col-"], section, [class*="m-center-"], [class*="m-right-"], .m-container-inflate) > .poxy-copy {
+	margin-right: -1rem; /* the same as the code */
+}
+.poxy-copy button {
+	position: absolute;
+	top: 0.7rem;
+	right: 0.5rem;
+	width: 1.9rem;
+	height: 1.9rem;
+	padding: 0;
+	border: 1px solid var(--poxy-border-color);
+	border-radius: 0.35rem;
+	background-color: var(--poxy-surface-2);
+	color: var(--dim-color);
+	cursor: pointer;
+	opacity: 0;
+	transition: opacity 0.12s;
+}
+.poxy-copy:has(+ pre:hover) button,
+.poxy-copy button:is(:hover, :focus-visible, .poxy-copied) {
+	opacity: 1;
+}
+@media (hover: none) {
+	.poxy-copy button {
+		opacity: 1;
+	}
+	/* the end of a long line can scroll out from under the button */
+	.poxy-copy + pre {
+		padding-right: 2.9rem;
+	}
+}
+.poxy-copy button:hover {
+	color: var(--poxy-strong-text-color);
+}
+.poxy-copy button::before,
+.poxy-copy button::after {
+	content: "";
+	position: absolute;
+	width: 0.6rem;
+	height: 0.7rem;
+	border: 1.5px solid currentColor;
+	border-radius: 0.15rem;
+}
+.poxy-copy button::before {
+	top: 0.4rem;
+	left: 0.4rem;
+}
+.poxy-copy button::after {
+	top: 0.65rem;
+	left: 0.7rem;
+	background-color: var(--poxy-surface-2);
+}
+.poxy-copy button.poxy-copied {
+	color: var(--success-color);
+}
+.poxy-copy button.poxy-copied::before {
+	display: none;
+}
+.poxy-copy button.poxy-copied::after {
+	top: 0.4rem;
+	left: 0.65rem;
+	width: 0.45rem;
+	height: 0.8rem;
+	border-width: 0 2px 2px 0;
+	border-radius: 0;
+	background: none;
+	transform: rotate(45deg);
+}
+.poxy-copy + pre:has(> .poxy-godbolt) {
+	padding-right: 2.9rem;
+}

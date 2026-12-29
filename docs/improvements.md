@@ -46,7 +46,7 @@ from one release to the next, and applies a set of targeted fixes:
   Doxygen behave
 - sorts `@name` groups, `<memberdef>` tags, and inner class / namespace / group references
   alphabetically. Non-static data members are left in declaration order.
-- adds the missing `inline="yes"` attribute to namespaces listed in [`inline_namespaces`](configuration.md#inline_namespaces)
+- marks the namespaces listed in [`inline_namespaces`](configuration.md#inline_namespaces) as inline
 - stops Doxygen folding non-type keywords such as `friend` and `static` into a function's return type
 - repairs the many cases where Doxygen mangles trailing return types (`auto f() -> T`)
 - folds a markdown list's first item back into the list when it shared a line with a block command
@@ -64,14 +64,25 @@ see [`implementation_headers`](configuration.md#implementation_headers).
 - Better C++ syntax highlighting in code blocks: poxy re-highlights with Pygments and additionally
   colours types, namespaces, macros and other tokens that the base highlighter misses.
 - Function signatures render qualifiers such as `constexpr`, `noexcept` and `virtual` as distinct labels.
-- Support for C++20 concepts.
+- Support for C++20 concepts. The page of a concept shows the definition and lists the functions and classes that
+  use the concept. `requires` clauses are shown on classes and functions.
+- Links from template parameters and constraints to the concepts, and to cppreference.com for the standard ones.
 - A top-level page listing every `#define`, so macros are discoverable without hunting through file docs.
 - Undocumented parents of documented symbols (and the values of documented enums) are kept rather than
   pruned, so the tree stays navigable.
-- SVGs are inlined, so they can take advantage of [`currentColor`] and follow the active theme.
+- Local SVGs of up to 16 kB are inlined, so they can take advantage of [`currentColor`] and follow the active theme.
 - Fonts are self-hosted, so a built site makes no external font requests.
 - Configured `#include` prefixes can be stripped from the include line shown on each page.
+- A [sidebar](configuration.md#sidebar) lists every page, module, namespace, class and concept. On a narrow screen it
+  is behind a menu button.
 - On wide screens the table of contents floats beside the page and highlights the section you are reading.
+- A preview with the signature and brief of a symbol opens when you hover over a link to the symbol.
+- Search results can be filtered by kind, and have the same preview. `Ctrl+K` or `/` opens the search.
+- Code blocks have a copy button.
+- A configurable [accent colour](configuration.md#accent).
+- The [theme](configuration.md#theme) can follow the system setting.
+- Pages print without the navigation, in the light theme.
+- Text meets the WCAG AA contrast ratio in both themes.
 - [Tabbed content blocks](aliases.md#tabbed-content) for showing, for example, one snippet in several
   languages.
 - Images in page content open full-size in an overlay when clicked; see [`lightbox`](configuration.md#lightbox).
@@ -97,10 +108,15 @@ see [`implementation_headers`](configuration.md#implementation_headers).
   library link to cppreference without any setup.
 - [`autolinks`](configuration.md#autolinks) adds your own regex-to-URL hotlinking on top of what Doxygen
   and tagfiles resolve.
+- The anchor of a member is the name of the member, e.g. `#push_back`, or `#operator-eq` for `operator==`. Overloads
+  are numbered in source order: `#push_back`, `#push_back-2`. Doxygen uses a hash that changes with the declaration.
+  Links with these older anchors still work until the declaration changes.
+- The page of a directory is named after the path relative to the config file, e.g. `dir_src_utils.html`.
 - Markdown headings get stable anchors derived from their text and namespaced per page. Doxygen
   otherwise numbers them `autotoc_md<N>` from a counter global to the whole run, so adding one page
   silently renumbers the anchors on every other page and breaks every deep link into them. An explicit
   `{#label}` on a heading is always honoured as written.
+- GitHub-style links to a heading in the same markdown file, e.g. `[usage](#usage)`, work.
 - Explicit link requests to documented macros (`#SOME_MACRO`) resolve everywhere, including markdown
   pages. Doxygen can only resolve a macro reference from inside a file scope, so from a page every
   spelling fails; poxy repairs these in the XML so they link like any other reference.

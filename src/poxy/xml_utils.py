@@ -39,6 +39,10 @@ def create_parser(remove_blank_text=False, **kwargs) -> etree.XMLParser:
 DEFAULT_PARSER = create_parser()
 
 
+def is_blank(text: typing.Optional[str]) -> bool:
+    return not text or text.isspace()
+
+
 def make_child(parent, tag_name: str, **attrs):
     assert parent is not None
     assert tag_name is not None
@@ -88,4 +92,4 @@ def write(
     tree.write(str(dest), encoding=r'utf-8', xml_declaration=xml_declaration, pretty_print=pretty_print)  #
 
 
-__all__ = ['create_parser', 'DEFAULT_PARSER', 'make_child', 'read', 'ElementTypes', 'write', 'require']
+__all__ = ['create_parser', 'DEFAULT_PARSER', 'is_blank', 'make_child', 'read', 'ElementTypes', 'write', 'require']

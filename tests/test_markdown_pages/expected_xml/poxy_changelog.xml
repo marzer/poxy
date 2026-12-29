@@ -29,9 +29,7 @@
 		</tableofcontents>
 		<briefdescription></briefdescription>
 		<detaileddescription>
-			<para>
-				<anchor id="poxy_changelog_1changelog"/>
-			</para>
+			<para><anchor id="poxy_changelog_1changelog"/> </para>
 			<sect1 id="poxy_changelog_1poxy_changelog_v2_0_0_2026_04_01">
 				<title>v2.0.0 - 2026-04-01</title>
 				<para>

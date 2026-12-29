@@ -13,31 +13,34 @@ mangling is both version- and path-dependent. Anything poxy needs a stable URL f
 
 import re
 
-from .mdfilter import (
-    SENTINEL_AT,
-    label_headings,
-    promote_headings,
-    protect_entities,
-    protect_links,
-    setext_to_atx,
-    split_heading_label,
-)
+from .mdfilter import SENTINEL_AT, preprocess, promote_headings, setext_to_atx, split_heading_label
 
-__all__ = [r'escape_command_chars', r'markdown_to_dox']
+__all__ = [r'markdown_to_dox', r'page_header']
 
 _LEADING_H1 = re.compile(r'\A\s*#(?!#)[ \t]*(?P<text>.*?)[ \t]*(?:\n|\Z)')
 
 
-def escape_command_chars(text: str) -> str:
-    """Hides '@' from doxygen's command parser. Used on titles, which land in '@page <id> <title>'
-    where a stray '@ref' or an email address would otherwise be read as markup."""
-    return text.replace(r'@', SENTINEL_AT)
+def _escape_line(text: str) -> str:
+    """Joins the lines of some plain text, and hides '@' from doxygen's command parser."""
+    return ' '.join(text.splitlines()).replace(r'@', SENTINEL_AT)
+
+
+def page_header(id: str, title: str) -> str:
+    """The '///' comment line that begins a page. The title is plain text."""
+    return rf'/// @page {id} {_escape_line(title)}'
 
 
 def markdown_to_dox(
-    body: str, page_id: str, title: str, *, brief: str = '', footer_nav: bool = False, toc: bool = False
+    body: str,
+    page_id: str,
+    title: str,
+    *,
+    brief: str = '',
+    footer_nav: bool = False,
+    toc: bool = False,
+    has_commands: bool = True,
 ) -> str:
-    """Wraps markdown in a '///' doxygen comment as a synthetic @page.
+    """Wraps markdown in a '///' doxygen comment as a synthetic @page. Without has_commands, '@' is plain text.
 
     The '///' form (rather than '/** */') is deliberate: a '*/' inside a fenced code block would
     otherwise terminate the comment early and swallow the rest of the post.
@@ -56,12 +59,13 @@ def markdown_to_dox(
             title_anchor = label
             text = text[m.end() :]
 
-    text = promote_headings(label_headings(text, page_id))
-    text = protect_links(protect_entities(text)).strip('\n')
+    text = preprocess(promote_headings(text), page_id, has_title=False, has_toc=toc).strip('\n')
+    if not has_commands:
+        text = text.replace(r'@', SENTINEL_AT)
 
-    out = [rf'/// @page {page_id} {escape_command_chars(title)}']
+    out = [page_header(page_id, title)]
     if brief:
-        out.append(rf'/// @brief {escape_command_chars(brief)}')
+        out.append(rf'/// @brief {_escape_line(brief)}')
     # a blank comment line, else doxygen folds the next directive into the brief paragraph
     if brief and (footer_nav or toc):
         out.append(r'///')

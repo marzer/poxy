@@ -8,7 +8,6 @@ Functions for starting other poxy processes.
 """
 
 import argparse
-import sys
 
 from . import paths
 from .utils import *
@@ -25,7 +24,7 @@ def worker_command(
         value = options[name]
         if value is not None:
             command.append(rf'--{name}' if value else rf'--no-{name}')
-    for name in (r'nocleanup', r'noassets', r'xml-v2', r'no-site-artefacts', r'keep-original-xml'):
+    for name in (r'nocleanup', r'noassets', r'no-site-artefacts', r'keep-original-xml'):
         if options[name.replace(r'-', r'_')]:
             command.append(rf'--{name}')
     for name in (r'ppinclude', r'ppexclude', r'theme', r'threads'):
@@ -36,4 +35,18 @@ def worker_command(
     return command
 
 
-__all__ = ['worker_command']
+def start_worker(command: list, **options) -> subprocess.Popen:
+    """Starts a poxy process with its output captured as text. The options are those of subprocess.Popen."""
+    return subprocess.Popen(
+        command,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding='utf-8',
+        errors='replace',
+        # python uses the code page for a redirected stdout on windows
+        env={**os.environ, r'PYTHONIOENCODING': r'utf-8'},
+        **options,
+    )
+
+
+__all__ = ['start_worker', 'worker_command']

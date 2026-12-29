@@ -4,8 +4,8 @@
 # See https://github.com/marzer/poxy/blob/main/LICENSE.txt for the full license text.
 # SPDX-License-Identifier: MIT
 """
-Fast, deterministic unit tests for poxy's pure helpers. These need neither doxygen nor network
-access, so they run in the full python matrix as the project's primary safety net.
+Fast, deterministic unit tests for poxy's helpers. These do not use the network, and only a few of them run
+doxygen, so they run in the full python matrix as the project's primary safety net.
 """
 
 import datetime
@@ -24,11 +24,12 @@ import pytest
 import requests
 from bs4.element import Tag
 from lxml import etree
-from utils import doxygen_available
+from utils import POXY_MAIN, doxygen_available, make_context
 
-from poxy import blog, config, css, doxygen, graph, graph_xml, project, repos, schemas, soup, svg, utils
+from poxy import blog, config, css, doxygen, project, repos, schemas, soup, svg, utils
 from poxy.main import (
     blog_post_front_matter,
+    blog_post_path,
     blog_post_stem,
     main,
     resolve_blog_dir,
@@ -37,6 +38,7 @@ from poxy.main import (
     split_tag_list,
     toml_string,
 )
+from poxy.pipeline.doxyfile import preprocess_doxyfile
 from poxy.pipeline.xml import compile_regexes
 from poxy.project import Context
 from poxy.version import VERSION, VERSION_STRING
@@ -53,7 +55,7 @@ def test_regex_or_matches_any_alternative():
     assert not rx.search('baz')
 
 
-def test_regex_or_empty_input_matches_nothing_meaningful():
+def test_regex_or_with_no_inputs_has_an_empty_pattern():
     rx = utils.regex_or([])
     assert rx.pattern == ''
 
@@ -154,15 +156,13 @@ def test_path_exists_true_for_real_file(tmp_path):
     assert utils.path_exists(f) is True
 
 
-def test_ai_instruction_files_are_excluded_by_name():
-    # auto-ignored so they aren't scanned as documentation pages (they choke doxygen with '@'-prefixed words)
-    from poxy.pipeline.doxyfile import AI_INSTRUCTION_FILES
-
+@pytest.mark.skipif(not doxygen_available(), reason='doxygen not found on PATH')
+def test_ai_instruction_files_are_excluded_by_name(tmp_path):
+    ctx = make_context(tmp_path)
+    preprocess_doxyfile(ctx)
+    doxyfile = ctx.doxyfile_path.read_text(encoding='utf-8')
     for name in ('AGENTS.md', 'CLAUDE.md', 'BUGBOT.md'):
-        assert name in AI_INSTRUCTION_FILES
-    # rendered as path-anchored globs so they match wherever doxygen finds them in the input tree
-    patterns = [rf'*/{name}' for name in AI_INSTRUCTION_FILES]
-    assert '*/CLAUDE.md' in patterns
+        assert f'*/{name}' in doxyfile
 
 
 @pytest.mark.parametrize(
@@ -198,8 +198,9 @@ def test_temp_dir_name_differs_for_paths_that_sanitize_alike():
     assert len(names) == 3
 
 
-def test_temp_dir_name_is_stable():
-    assert utils.temp_dir_name_for('/home/a/b') == utils.temp_dir_name_for(Path('/home/a/b'))
+def test_temp_dir_name_is_the_same_for_a_path_and_its_text():
+    path = Path('/home/a/b')
+    assert utils.temp_dir_name_for(path) == utils.temp_dir_name_for(str(path))
 
 
 class _NotFoundHandler(http.server.BaseHTTPRequestHandler):
@@ -223,8 +224,82 @@ def test_css_strip_quotes(text):
     assert css.strip_quotes(text) == 'abc'
 
 
+def test_css_strip_comments():
+    assert css.strip_comments('a{}/**/b{}/* c\n */d{}') == 'a{}b{}d{}'
+
+
+@pytest.mark.parametrize('name,expected', [('../mcss/css/grid.css', True), ('m-grid.css', False)])
+def test_css_resolve_imports_detects_the_files_of_mcss(tmp_path, monkeypatch, name, expected):
+    monkeypatch.setattr(css.paths, 'MCSS', tmp_path / 'mcss')
+    (tmp_path / 'css').mkdir()
+    (tmp_path / 'mcss/css').mkdir(parents=True)
+    (tmp_path / 'css' / name).write_text('a{}', encoding='utf-8')
+    text, had_mcss_files = css.resolve_imports(f'@import url("{name}");', cwd=tmp_path / 'css')
+    assert 'a{}' in text
+    assert had_mcss_files == expected
+
+
+@pytest.mark.parametrize(
+    'text,expected',
+    [('#ff0000', (0.628, 0.258, 29.2)), ('#F00', (0.628, 0.258, 29.2)), ('#5b9dd9', (0.677, 0.112, 247.6))],
+)
+def test_hex_to_oklch(text, expected):
+    assert css.hex_to_oklch(text) == pytest.approx(expected, abs=0.05)
+
+
+def test_hex_to_oklch_of_a_grey_has_no_chroma():
+    lightness, chroma, _ = css.hex_to_oklch('#808080')
+    assert lightness == pytest.approx(0.6, abs=0.01)
+    assert chroma == pytest.approx(0, abs=1e-4)
+
+
+@pytest.mark.parametrize(
+    'text,expected',
+    [
+        ('a\n{\n\tcolor: red;\n\tmargin: 0 1px;\n}\n\nb { top: 0; }', 'a{color: red;margin: 0 1px}\nb{top: 0}'),
+        ('@media (x) {\n\ta, b > c { top: 0; }\n}', '@media (x){a,b>c{top: 0}}'),
+        ('a { width: calc(1px + 2px); }', 'a{width: calc(1px + 2px)}'),
+        ('a :hover { top: 0; }', 'a :hover{top: 0}'),
+        ('a { content: " ;  } "; }', 'a{content: " ;  } "}'),
+        ("a { background: url('x;  y'); }", "a{background: url('x;  y')}"),
+        ("/* it's  { kept; } */\na { top: 0; }", "/* it's  { kept; } */\na{top: 0}"),
+    ],
+)
+def test_css_minify(text, expected):
+    assert css.minify(text) == expected
+
+
+def test_the_shipped_stylesheet_is_up_to_date(tmp_path, monkeypatch):
+    shipped = (css.paths.GENERATED / 'poxy.css').read_text(encoding='utf-8')
+    written = {}
+    monkeypatch.setattr(css, 'write_text', lambda path, text, **_: written.update({path.name: text}))
+    css.regenerate_builtin_styles()
+    assert written['poxy.css'] == shipped, 'run poxy --update-styles'
+
+
 def test_release_badge_uri_is_a_string():
     assert isinstance(repos.GitHub('a/b').release_badge_uri, str)
+
+
+@pytest.mark.parametrize(
+    'type,text,uri',
+    [
+        (repos.GitHub, ' user / repo.name ', 'https://github.com/user/repo.name'),
+        (repos.GitLab, 'user:repo', 'https://gitlab.com/user/repo'),
+        (repos.GitLab, 'group/subgroup/project', 'https://gitlab.com/group/subgroup/project'),
+    ],
+)
+def test_repository_uri(type, text, uri):
+    assert type(text).uri == uri
+
+
+@pytest.mark.parametrize(
+    'type,text',
+    [(repos.GitHub, 'user'), (repos.GitHub, 'a/b/c'), (repos.GitLab, 'project'), (repos.GitLab, 'group//project')],
+)
+def test_an_invalid_repository_is_an_error(type, text):
+    with pytest.raises(utils.Error, match='could not extract'):
+        type(text)
 
 
 def test_repos_exports_every_repository_type():
@@ -295,13 +370,6 @@ def test_regex_replacer_reports_no_match():
     assert str(rep) == 'nothing here'
 
 
-def test_defer_runs_callable_on_exit():
-    calls = []
-    with utils.Defer(calls.append, 'done'):
-        assert calls == []
-    assert calls == ['done']
-
-
 def test_error_joins_message_parts():
     assert str(utils.Error('a', 'b', 'c')) == 'a b c'
 
@@ -338,28 +406,6 @@ def test_remove_last_class_drops_attribute():
     assert 'class' not in tag.attrs
 
 
-def test_find_parent_by_name_and_cutoff():
-    doc = _soup('<section><div><span><em>x</em></span></div></section>')
-    em = doc.em
-    section = doc.section
-    div = doc.div
-    assert isinstance(em, Tag)
-    assert soup.find_parent(em, 'div') is div
-    assert soup.find_parent(em, ('section',)) is section
-    assert soup.find_parent(em, 'section', cutoff=div) is None
-    assert soup.find_parent(em, 'table') is None
-
-
-def test_shallow_search_does_not_descend_into_matches():
-    doc = _soup('<div><p>1</p><div><p>2</p></div></div>')
-    outer = doc.div
-    assert isinstance(outer, Tag)
-    # outer itself is a div and matches first, so search returns just it
-    assert soup.shallow_search(outer, 'div') == [outer]
-    ps = soup.shallow_search(outer, 'p')
-    assert [p.get_text() for p in ps] == ['1', '2']
-
-
 # ----------------------------------------------------------------------------------------------------------------------
 # schemas
 # ----------------------------------------------------------------------------------------------------------------------
@@ -378,13 +424,6 @@ def test_value_or_array_enforces_fixed_length():
         s.validate([1, 2, 3])
 
 
-def test_fixed_array_of_rejects_wrong_length():
-    s = schemas.Schema(schemas.FixedArrayOf(int, 3))
-    assert s.validate([1, 2, 3]) == [1, 2, 3]
-    with pytest.raises(schemas.SchemaError):
-        s.validate([1, 2])
-
-
 def test_stripped_trims_and_can_reject_empty():
     assert schemas.Schema(schemas.Stripped(str)).validate('  hi  ') == 'hi'
     with pytest.raises(schemas.SchemaError, match='^x cannot be blank$'):
@@ -395,14 +434,6 @@ def test_stripped_trims_and_can_reject_empty():
 def test_stripped_reports_a_wrong_type_as_such(allow_empty):
     with pytest.raises(schemas.SchemaError, match='^x: expected string$'):
         schemas.Schema(schemas.Stripped(str, allow_empty=allow_empty, name='x')).validate(5)
-
-
-def test_schema_context_stack():
-    assert schemas.current_schema_context() == ''
-    with schemas.SchemaContext('outer'):
-        with schemas.SchemaContext('inner'):
-            assert schemas.current_schema_context() == 'outer: inner: '
-    assert schemas.current_schema_context() == ''
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -537,31 +568,6 @@ def test_check_supported_silent_within_range(monkeypatch):
     assert sink.warnings == []
 
 
-@pytest.mark.skipif(not doxygen_available(), reason='doxygen not found on PATH')
-def test_doxyfile_get_value_returns_the_last_assignment(tmp_path):
-    df = doxygen.Doxyfile(cwd=tmp_path)
-    for value in ('one', 'two'):
-        df.append(f'PROJECT_NAME = {value}')
-    assert df.get_value('PROJECT_NAME') == 'two'
-
-
-def test_graph_xml_output(tmp_path):
-    g = graph.Graph()
-    node = g.get_or_create_node(id='structa', type=graph.Struct)
-    node.qualified_name = 'a< int >'
-    node.local_name = 'a< int >'
-    member = g.get_or_create_node(id='structa_1m', type=graph.Variable, parent=node)
-    member.qualified_name = 'a< int >::m'
-    member.local_name = 'm'
-    member.mutable = True
-    graph_xml.write_graph_to_xml(g, tmp_path)
-
-    root = etree.parse(str(tmp_path / 'structa.xml')).getroot()
-    assert root.findtext('compounddef/compoundname') == 'a< int >'
-    memberdef = root.find('.//memberdef')
-    assert memberdef is not None and memberdef.get('mutable') == 'yes'
-
-
 @pytest.mark.parametrize(
     'version,expected', [((1, 16, 1), False), ((1, 17, 0), True), ((1, 17, 1), True), ((1, 18, 0), False)]
 )
@@ -672,8 +678,6 @@ def test_collect_defines_picks_smallest_refid_for_duplicate_names():
 
 
 def test_resolve_define_refs_replaces_explicit_link_text():
-    from lxml import etree
-
     from poxy import xml_utils
     from poxy.pipeline.xml import resolve_define_refs_in_tree
 
@@ -690,8 +694,6 @@ def test_resolve_define_refs_replaces_explicit_link_text():
 
 
 def test_resolve_define_refs_handles_leading_trailing_and_nested_positions():
-    from lxml import etree
-
     from poxy.pipeline.xml import resolve_define_refs_in_tree
 
     root = _define_xml(
@@ -704,8 +706,6 @@ def test_resolve_define_refs_handles_leading_trailing_and_nested_positions():
 
 
 def test_resolve_define_refs_skips_code_and_link_contexts_but_not_their_tails():
-    from lxml import etree
-
     from poxy.pipeline.xml import resolve_define_refs_in_tree
 
     root = _define_xml(
@@ -724,8 +724,6 @@ def test_resolve_define_refs_skips_code_and_link_contexts_but_not_their_tails():
 
 
 def test_resolve_define_refs_no_defines_is_a_noop():
-    from lxml import etree
-
     from poxy import xml_utils
     from poxy.pipeline.xml import resolve_define_refs_in_tree
 
@@ -735,8 +733,6 @@ def test_resolve_define_refs_no_defines_is_a_noop():
 
 
 def test_unlink_code_refs_unwraps_refs_but_leaves_other_content():
-    from lxml import etree
-
     from poxy.pipeline.xml import unlink_code_refs
 
     root = _define_xml(
@@ -755,8 +751,6 @@ def test_unlink_code_refs_unwraps_refs_but_leaves_other_content():
 
 
 def test_strip_duplicated_ref_text_only_eats_an_exact_repeat():
-    from lxml import etree
-
     from poxy.pipeline.fixups import strip_duplicated_ref_text
 
     root = _define_xml(
@@ -771,8 +765,6 @@ def test_strip_duplicated_ref_text_only_eats_an_exact_repeat():
 
 
 def test_strip_table_cell_padding_trims_only_the_cell_paragraphs():
-    from lxml import etree
-
     from poxy.pipeline.fixups import strip_table_cell_padding
 
     root = _define_xml(
@@ -789,8 +781,6 @@ def test_strip_table_cell_padding_trims_only_the_cell_paragraphs():
 
 
 def test_split_paragraphs_around_tables_gives_each_table_its_own_para():
-    from lxml import etree
-
     from poxy.pipeline.fixups import split_paragraphs_around_tables
 
     table = '<table rows="1" cols="1"><row><entry><para>a</para></entry></row></table>'
@@ -804,8 +794,6 @@ def test_split_paragraphs_around_tables_gives_each_table_its_own_para():
 
 
 def test_strip_toc_section_docs_leaves_name_and_reference():
-    from lxml import etree
-
     from poxy.pipeline.fixups import strip_toc_section_docs
 
     root = _define_xml('')
@@ -824,8 +812,6 @@ def test_strip_toc_section_docs_leaves_name_and_reference():
 
 
 def test_strip_markdown_file_anchors_removes_anchor_and_emptied_para():
-    from lxml import etree
-
     from poxy.pipeline.xml import strip_markdown_file_anchors
 
     root = _define_xml(
@@ -1009,10 +995,6 @@ def test_post_build_flattens_entries_and_applies_defaults():
     )
 
 
-def test_post_build_skips_blank_commands():
-    assert config.PostBuild({'post': [{'commands': ['  ', ['', '  ']]}]}).commands == []
-
-
 # ----------------------------------------------------------------------------------------------------------------------
 # main
 # ----------------------------------------------------------------------------------------------------------------------
@@ -1038,14 +1020,6 @@ _AWKWARD_TITLES = (
 _POST_DATE = datetime.date(2026, 1, 15)
 
 
-def _toml_loads(text: str) -> dict:
-    try:
-        import tomllib
-    except ImportError:
-        import tomli as tomllib  # pyright: ignore[reportMissingImports]
-    return tomllib.loads(text)
-
-
 @pytest.mark.parametrize('title', _AWKWARD_TITLES)
 def test_blog_post_stem_is_always_parseable(title):
     stem = blog_post_stem(_POST_DATE, title)
@@ -1068,11 +1042,30 @@ def test_blog_post_stem_uses_the_given_date():
 
 
 @pytest.mark.parametrize(
+    'in_directory,titles,expected',
+    [
+        (False, ['日本語', '🎉', '...'], ['2026-01-15_post.md', '2026-01-15_post_2.md', '2026-01-15_post_3.md']),
+        (True, ['A', 'B', 'Index', '🎉'], [f'2026-01-15/{n}.md' for n in ('index', 'b', 'post', 'post_2')]),
+        # only a post with the same name can be overwritten
+        (False, ['A', 'B', 'A'], ['2026-01-15_a.md', '2026-01-15_b.md', '2026-01-15_a.md']),
+    ],
+)
+def test_blog_post_path_of_more_than_one_post_on_a_day(tmp_path, in_directory, titles, expected):
+    paths = []
+    for title in titles:
+        path = blog_post_path(tmp_path, _POST_DATE, title, in_directory)
+        path.parent.mkdir(exist_ok=True)
+        path.touch()
+        paths.append(path.relative_to(tmp_path).as_posix())
+    assert paths == expected
+
+
+@pytest.mark.parametrize(
     'value',
     ['plain', 'He said "hi"', 'back\\slash', 'both " and \\', 'tab\there', 'bell\x07', 'Grüße', '日本語', '+++'],
 )
 def test_toml_string_round_trips(value):
-    assert _toml_loads(rf'title = {toml_string(value)}')['title'] == value
+    assert utils.toml.loads(rf'title = {toml_string(value)}')['title'] == value
 
 
 def test_blog_post_front_matter_minimal_is_title_only():
@@ -1103,7 +1096,7 @@ def test_blog_post_front_matter_round_trips_with_an_empty_body(title):
     front_matter, body = blog.split_front_matter(text)
     assert body == ''
     assert front_matter is not None
-    data = blog.front_matter_schema.validate(_toml_loads(front_matter))
+    data = blog.front_matter_schema.validate(utils.toml.loads(front_matter))
     assert data['title'] == title.strip()
     assert data['date'] == _POST_DATE
     assert data['draft'] is True
@@ -1180,9 +1173,14 @@ def test_resolve_blog_dir_reports_malformed_config(tmp_path):
         resolve_blog_dir(cfg)
 
 
-@pytest.mark.skipif(shutil.which('poxyblog') is None, reason='poxyblog is not installed')
 def test_poxyblog_version_exits_zero():
-    result = subprocess.run(['poxyblog', '--version'], capture_output=True, encoding='utf-8', timeout=60)
+    result = subprocess.run(
+        [sys.executable, '-c', 'from poxy import main_blog_post; main_blog_post()', '--version'],
+        capture_output=True,
+        encoding='utf-8',
+        timeout=60,
+        cwd=POXY_MAIN.parent,
+    )
     assert result.returncode == 0
     assert result.stdout.strip() == VERSION_STRING
 

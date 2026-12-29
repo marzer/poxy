@@ -2,58 +2,58 @@
 <doxygenindex xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="index.xsd" version="0.0.0" xml:lang="en-US">
 	<compound refid="classtest_1_1class__1" kind="class">
 		<name>test::class_1</name>
-		<member refid="classtest_1_1class__1_poxyhash0" kind="typedef">
+		<member refid="classtest_1_1class__1_1public_typedef" kind="typedef">
 			<name>public_typedef</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash1" kind="typedef">
+		<member refid="classtest_1_1class__1_1protected_typedef" kind="typedef">
 			<name>protected_typedef</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash2" kind="typedef">
+		<member refid="classtest_1_1class__1_1private_typedef" kind="typedef">
 			<name>private_typedef</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash3" kind="variable">
+		<member refid="classtest_1_1class__1_1struct-1" kind="variable">
 			<name>struct_1</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash4" kind="variable">
+		<member refid="classtest_1_1class__1_1private_variable" kind="variable">
 			<name>private_variable</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash5" kind="variable">
+		<member refid="classtest_1_1class__1_1public_static_variable" kind="variable">
 			<name>public_static_variable</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash6" kind="variable">
+		<member refid="classtest_1_1class__1_1public_variable" kind="variable">
 			<name>public_variable</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash7" kind="variable">
+		<member refid="classtest_1_1class__1_1protected_static_variable" kind="variable">
 			<name>protected_static_variable</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash8" kind="variable">
+		<member refid="classtest_1_1class__1_1protected_variable" kind="variable">
 			<name>protected_variable</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash9" kind="variable">
+		<member refid="classtest_1_1class__1_1private_static_variable" kind="variable">
 			<name>private_static_variable</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash10" kind="friend">
+		<member refid="classtest_1_1class__1_1a_friend_function" kind="friend">
 			<name>a_friend_function</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash11" kind="friend">
+		<member refid="classtest_1_1class__1_1another_friend_function" kind="friend">
 			<name>another_friend_function</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash12" kind="function">
+		<member refid="classtest_1_1class__1_1public_static_function" kind="function">
 			<name>public_static_function</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash13" kind="function">
+		<member refid="classtest_1_1class__1_1public_function" kind="function">
 			<name>public_function</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash14" kind="function">
+		<member refid="classtest_1_1class__1_1protected_static_function" kind="function">
 			<name>protected_static_function</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash15" kind="function">
+		<member refid="classtest_1_1class__1_1protected_function" kind="function">
 			<name>protected_function</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash16" kind="function">
+		<member refid="classtest_1_1class__1_1private_static_function" kind="function">
 			<name>private_static_function</name>
 		</member>
-		<member refid="classtest_1_1class__1_poxyhash17" kind="function">
+		<member refid="classtest_1_1class__1_1private_function" kind="function">
 			<name>private_function</name>
 		</member>
 	</compound>
@@ -62,82 +62,91 @@
 	</compound>
 	<compound refid="structtest_1_1struct__1" kind="struct">
 		<name>test::struct_1</name>
-		<member refid="structtest_1_1struct__1_poxyhash18" kind="enum">
+		<member refid="structtest_1_1struct__1_1nested_enum" kind="enum">
 			<name>nested_enum</name>
 		</member>
-		<member refid="structtest_1_1struct__1_poxyhash19" kind="enumvalue">
+		<member refid="structtest_1_1struct__1_1nested_enum-val_0" kind="enumvalue">
 			<name>val_0</name>
 		</member>
-		<member refid="structtest_1_1struct__1_poxyhash20" kind="enumvalue">
+		<member refid="structtest_1_1struct__1_1nested_enum-val-1" kind="enumvalue">
 			<name>val_1</name>
 		</member>
-		<member refid="structtest_1_1struct__1_poxyhash21" kind="enumvalue">
+		<member refid="structtest_1_1struct__1_1nested_enum-val_2" kind="enumvalue">
 			<name>val_2</name>
 		</member>
-		<member refid="structtest_1_1struct__1_poxyhash22" kind="variable">
+		<member refid="structtest_1_1struct__1_1static_variable" kind="variable">
 			<name>static_variable</name>
 		</member>
 	</compound>
 	<compound refid="classtest_1_1template__class__1" kind="class">
 		<name>test::template_class_1</name>
 	</compound>
+	<compound refid="classtest_1_1template__class__2" kind="class">
+		<name>test::template_class_2</name>
+		<member refid="classtest_1_1template__class__2_1do_the_thing" kind="function">
+			<name>do_the_thing</name>
+		</member>
+	</compound>
 	<compound refid="concepttest_1_1concept__1" kind="concept">
 		<name>test::concept_1</name>
+	</compound>
+	<compound refid="concepttest_1_1concept__3" kind="concept">
+		<name>test::concept_3</name>
 	</compound>
 	<compound refid="concepttest_1_1nested_1_1concept__2" kind="concept">
 		<name>test::nested::concept_2</name>
 	</compound>
 	<compound refid="namespacetest" kind="namespace">
 		<name>test</name>
-		<member refid="namespacetest_poxyhash23" kind="enum">
+		<member refid="namespacetest_1unscoped_enum" kind="enum">
 			<name>unscoped_enum</name>
 		</member>
-		<member refid="namespacetest_poxyhash24" kind="enumvalue">
+		<member refid="namespacetest_1unscoped_enum-LEGACY_ENUM_VAL_0" kind="enumvalue">
 			<name>LEGACY_ENUM_VAL_0</name>
 		</member>
-		<member refid="namespacetest_poxyhash25" kind="enumvalue">
+		<member refid="namespacetest_1unscoped_enum-LEGACY_ENUM_VAL-1" kind="enumvalue">
 			<name>LEGACY_ENUM_VAL_1</name>
 		</member>
-		<member refid="namespacetest_poxyhash26" kind="enumvalue">
+		<member refid="namespacetest_1unscoped_enum-LEGACY_ENUM_VAL_2" kind="enumvalue">
 			<name>LEGACY_ENUM_VAL_2</name>
 		</member>
-		<member refid="namespacetest_poxyhash27" kind="enum">
+		<member refid="namespacetest_1scoped_enum" kind="enum">
 			<name>scoped_enum</name>
 		</member>
-		<member refid="namespacetest_poxyhash28" kind="enumvalue">
+		<member refid="namespacetest_1scoped_enum-val_0" kind="enumvalue">
 			<name>val_0</name>
 		</member>
-		<member refid="namespacetest_poxyhash29" kind="enumvalue">
+		<member refid="namespacetest_1scoped_enum-val-1" kind="enumvalue">
 			<name>val_1</name>
 		</member>
-		<member refid="namespacetest_poxyhash30" kind="enumvalue">
+		<member refid="namespacetest_1scoped_enum-val_2" kind="enumvalue">
 			<name>val_2</name>
 		</member>
-		<member refid="namespacetest_poxyhash31" kind="typedef">
+		<member refid="namespacetest_1a_shit_typedef" kind="typedef">
 			<name>a_shit_typedef</name>
 		</member>
-		<member refid="namespacetest_poxyhash32" kind="typedef">
+		<member refid="namespacetest_1a_typedef" kind="typedef">
 			<name>a_typedef</name>
 		</member>
-		<member refid="namespacetest_poxyhash33" kind="typedef">
+		<member refid="namespacetest_1a_typedef_template" kind="typedef">
 			<name>a_typedef_template</name>
 		</member>
-		<member refid="namespacetest_poxyhash34" kind="variable">
+		<member refid="namespacetest_1inline_variable" kind="variable">
 			<name>inline_variable</name>
 		</member>
-		<member refid="namespacetest_poxyhash35" kind="function">
+		<member refid="namespacetest_1a_friend_function" kind="function">
 			<name>a_friend_function</name>
 		</member>
-		<member refid="namespacetest_poxyhash36" kind="function">
+		<member refid="namespacetest_1do_the_thing" kind="function">
 			<name>do_the_thing</name>
 		</member>
-		<member refid="namespacetest_poxyhash37" kind="function">
+		<member refid="namespacetest_1do_the_other_thing" kind="function">
 			<name>do_the_other_thing</name>
 		</member>
-		<member refid="namespacetest_poxyhash38" kind="function">
+		<member refid="namespacetest_1do_the_thing_automatically" kind="function">
 			<name>do_the_thing_automatically</name>
 		</member>
-		<member refid="namespacetest_poxyhash39" kind="function">
+		<member refid="namespacetest_1a_function_with_a_deduced_return_type" kind="function">
 			<name>a_function_with_a_deduced_return_type</name>
 		</member>
 	</compound>
@@ -149,61 +158,61 @@
 	</compound>
 	<compound refid="code_8h" kind="file">
 		<name>code.h</name>
-		<member refid="code_8h_poxyhash40" kind="define">
+		<member refid="code_8h_1KEK" kind="define">
 			<name>KEK</name>
 		</member>
-		<member refid="group__group_1gpoxyhash41" kind="define">
+		<member refid="group__group_1KEK_IN_GROUP" kind="define">
 			<name>KEK_IN_GROUP</name>
 		</member>
-		<member refid="namespacetest_poxyhash23" kind="enum">
+		<member refid="namespacetest_1unscoped_enum" kind="enum">
 			<name>unscoped_enum</name>
 		</member>
-		<member refid="namespacetest_poxyhash24" kind="enumvalue">
+		<member refid="namespacetest_1unscoped_enum-LEGACY_ENUM_VAL_0" kind="enumvalue">
 			<name>LEGACY_ENUM_VAL_0</name>
 		</member>
-		<member refid="namespacetest_poxyhash25" kind="enumvalue">
+		<member refid="namespacetest_1unscoped_enum-LEGACY_ENUM_VAL-1" kind="enumvalue">
 			<name>LEGACY_ENUM_VAL_1</name>
 		</member>
-		<member refid="namespacetest_poxyhash26" kind="enumvalue">
+		<member refid="namespacetest_1unscoped_enum-LEGACY_ENUM_VAL_2" kind="enumvalue">
 			<name>LEGACY_ENUM_VAL_2</name>
 		</member>
-		<member refid="namespacetest_poxyhash27" kind="enum">
+		<member refid="namespacetest_1scoped_enum" kind="enum">
 			<name>scoped_enum</name>
 		</member>
-		<member refid="namespacetest_poxyhash28" kind="enumvalue">
+		<member refid="namespacetest_1scoped_enum-val_0" kind="enumvalue">
 			<name>val_0</name>
 		</member>
-		<member refid="namespacetest_poxyhash29" kind="enumvalue">
+		<member refid="namespacetest_1scoped_enum-val-1" kind="enumvalue">
 			<name>val_1</name>
 		</member>
-		<member refid="namespacetest_poxyhash30" kind="enumvalue">
+		<member refid="namespacetest_1scoped_enum-val_2" kind="enumvalue">
 			<name>val_2</name>
 		</member>
-		<member refid="namespacetest_poxyhash31" kind="typedef">
+		<member refid="namespacetest_1a_shit_typedef" kind="typedef">
 			<name>a_shit_typedef</name>
 		</member>
-		<member refid="namespacetest_poxyhash32" kind="typedef">
+		<member refid="namespacetest_1a_typedef" kind="typedef">
 			<name>a_typedef</name>
 		</member>
-		<member refid="namespacetest_poxyhash33" kind="typedef">
+		<member refid="namespacetest_1a_typedef_template" kind="typedef">
 			<name>a_typedef_template</name>
 		</member>
-		<member refid="namespacetest_poxyhash34" kind="variable">
+		<member refid="namespacetest_1inline_variable" kind="variable">
 			<name>inline_variable</name>
 		</member>
-		<member refid="namespacetest_poxyhash35" kind="function">
+		<member refid="namespacetest_1a_friend_function" kind="function">
 			<name>a_friend_function</name>
 		</member>
-		<member refid="namespacetest_poxyhash36" kind="function">
+		<member refid="namespacetest_1do_the_thing" kind="function">
 			<name>do_the_thing</name>
 		</member>
-		<member refid="namespacetest_poxyhash37" kind="function">
+		<member refid="namespacetest_1do_the_other_thing" kind="function">
 			<name>do_the_other_thing</name>
 		</member>
-		<member refid="namespacetest_poxyhash38" kind="function">
+		<member refid="namespacetest_1do_the_thing_automatically" kind="function">
 			<name>do_the_thing_automatically</name>
 		</member>
-		<member refid="namespacetest_poxyhash39" kind="function">
+		<member refid="namespacetest_1a_function_with_a_deduced_return_type" kind="function">
 			<name>a_function_with_a_deduced_return_type</name>
 		</member>
 	</compound>
@@ -212,17 +221,17 @@
 	</compound>
 	<compound refid="group__group" kind="group">
 		<name>group</name>
-		<member refid="group__group_1gpoxyhash41" kind="define">
+		<member refid="group__group_1KEK_IN_GROUP" kind="define">
 			<name>KEK_IN_GROUP</name>
 		</member>
 	</compound>
 	<compound refid="macro_refs" kind="page">
 		<name>macro_refs</name>
 	</compound>
-	<compound refid="dir_poxyhash42" kind="dir">
+	<compound refid="dir_src" kind="dir">
 		<name>src</name>
 	</compound>
-	<compound refid="dir_poxyhash43" kind="dir">
+	<compound refid="dir_src_subfolder" kind="dir">
 		<name>src/subfolder</name>
 	</compound>
 </doxygenindex>

@@ -3,7 +3,7 @@
 	<compounddef id="classouter_1_1undocumented__with__member" kind="class" language="C++" prot="public">
 		<compoundname>outer::undocumented_with_member</compoundname>
 		<sectiondef kind="public-func">
-			<memberdef kind="function" id="classouter_1_1undocumented__with__member_poxyhash0" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
+			<memberdef kind="function" id="classouter_1_1undocumented__with__member_1documented_method" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
 				<type>void</type>
 				<definition>void outer::undocumented_with_member::documented_method</definition>
 				<argsstring>()</argsstring>
@@ -18,14 +18,12 @@
 			</memberdef>
 		</sectiondef>
 		<briefdescription>
-			<para>
-				<ns0:span xmlns:ns0="http://mcss.mosra.cz/doxygen/"/>
-			</para>
+			<para><ns0:span xmlns:ns0="http://mcss.mosra.cz/doxygen/"/></para>
 		</briefdescription>
 		<detaileddescription></detaileddescription>
 		<location file="src/code.h" line="19" column="1" bodyfile="src/code.h" bodystart="20" bodyend="24"/>
 		<listofallmembers>
-			<member refid="classouter_1_1undocumented__with__member_poxyhash0" prot="public" virt="non-virtual">
+			<member refid="classouter_1_1undocumented__with__member_1documented_method" prot="public" virt="non-virtual">
 				<scope>outer::undocumented_with_member</scope>
 				<name>documented_method</name>
 			</member>

@@ -79,6 +79,9 @@ Every class operation has these variants: `parent_set_class` / `set_parent_class
 
 The `parent_` and `parent_parent_` variants apply here too (`parent_set_id`, `parent_set_name`, ...).
 
+`[img src="images/logo.png" alt="..."]` inserts an `<img>` element with those attributes. Add local images to
+[`extra_files`](configuration.md#extra_files).
+
 <br>
 
 ## Entities and emoji

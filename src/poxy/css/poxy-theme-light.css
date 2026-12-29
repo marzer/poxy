@@ -1,78 +1,81 @@
+/*
+	The lightness of each colour is fixed, so text has enough contrast with any accent hue.
+*/
+
 .poxy-theme-light {
-	--code-background-color: var(--poxy-code-background-color);
-	--code-font: "Consolas", "Source Code Pro", monospace;
-	--code-color-comments: #008000;
+	color-scheme: light;
+
+	--poxy-tint: calc(min(var(--poxy-accent-chroma), 0.15) * 0.1); /* chroma of the greys */
+	--poxy-vivid: min(var(--poxy-accent-chroma), 0.16); /* chroma of the accent */
+	--poxy-fill: 14%; /* opacity of a coloured background */
+
+	/* greens and cyans are brighter than other hues of the same lightness */
+	--poxy-cos: max(0, cos((var(--poxy-accent-hue) - 175) * 1deg));
+	--poxy-dip: calc(var(--poxy-cos) * var(--poxy-cos) * 0.058);
+
+	--background-color: oklch(0.945 calc(var(--poxy-tint) * 0.4) var(--poxy-accent-hue));
+	--poxy-surface-1: oklch(0.977 calc(var(--poxy-tint) * 0.35) var(--poxy-accent-hue));
+	--poxy-surface-2: oklch(0.912 var(--poxy-tint) var(--poxy-accent-hue));
+	--poxy-raised-color: oklch(0.985 calc(var(--poxy-tint) * 0.2) var(--poxy-accent-hue));
+	--poxy-border-color: oklch(0.86 calc(var(--poxy-tint) * 1.2) var(--poxy-accent-hue));
+	--poxy-overlay-color: oklch(0.7 calc(var(--poxy-tint) * 4) var(--poxy-accent-hue));
+	--poxy-overlay-opacity: 60%;
+
+	--poxy-strong-text-color: oklch(0.21 calc(var(--poxy-tint) * 3) var(--poxy-accent-hue));
+	--poxy-text-color: oklch(0.27 calc(var(--poxy-tint) * 3) var(--poxy-accent-hue));
+	--dim-color: oklch(0.44 calc(var(--poxy-tint) * 3) var(--poxy-accent-hue));
+
+	--poxy-heading-color: oklch(calc(0.605 - var(--poxy-dip)) calc(var(--poxy-vivid) * 1.18) var(--poxy-accent-hue)); /* large text only */
+	--poxy-accent-color: oklch(calc(0.5 - var(--poxy-dip)) var(--poxy-vivid) var(--poxy-accent-hue));
+	--poxy-accent-active-color: oklch(0.37 calc(var(--poxy-vivid) * 0.7) var(--poxy-accent-hue));
+	--poxy-current-color: oklch(0.34 calc(var(--poxy-vivid) * 0.7) var(--poxy-accent-hue));
+	--poxy-accent-background-color: oklch(0.86 calc(var(--poxy-vivid) * 0.36) var(--poxy-accent-hue));
+
+	--success-color: oklch(0.46 0.11 152);
+	--warning-color: oklch(0.47 0.1 80);
+	--danger-color: oklch(0.49 0.18 27);
+	--info-color: oklch(0.47 0.12 245);
+	--special-color: oklch(0.48 0.18 312);
+	--sponsor-color: oklch(0.5 0.17 355);
+	--primary-filled-link-color: color-mix(in oklab, var(--primary-color) 80%, var(--poxy-strong-text-color));
+
+	/* syntax highlighting */
+	--code-color-comments: #007400;
 	--code-color-keywords: #0000ff;
 	--code-color-identifiers: #151414;
-	--code-color-typenames: #2b91af;
-	--code-color-namespaces: #808080;
+	--code-color-typenames: #1b7590;
+	--code-color-namespaces: #6a6a6a;
 	--code-color-operators: #404040;
 	--code-color-punctuation: #404040;
 	--code-color-numbers: #74531f;
 	--code-color-strings: #a31515;
-	--code-color-escapes: #b776fb;
-	--code-color-preprocessor: #808080;
+	--code-color-escapes: #8f3fdc;
+	--code-color-preprocessor: #6a6a6a;
 	--code-color-macros: #a800d7;
 	--code-color-functions: #6f5300;
 
-	--special-hue: 284;
-	--special-saturation: 50%;
-	--special-luminosity: 60%;
-	--special-color: hsl(var(--special-hue), var(--special-saturation), var(--special-luminosity));
-	--special-link-active-color: hsl(
-		var(--special-hue),
-		var(--special-saturation),
-		calc(var(--special-luminosity) * 0.7)
-	);
-	--special-filled-color: hsl(var(--special-hue), var(--special-saturation), 25%);
-	--special-filled-background-color: hsl(
-		var(--special-hue),
-		calc(var(--special-saturation) * 0.8),
-		calc(var(--special-luminosity) * 1.4)
-	);
-	--special-filled-link-color: hsl(var(--special-hue), calc(var(--special-saturation) * 0.6), 50%);
-	--special-filled-link-active-color: var(--special-filled-color);
-
-	--detail-section-header-color: var(--theme-surface3);
-	--detail-section-background-color: rgba(255, 255, 255, 0.3);
-
-	/* elevation + card surfaces (modern depth) */
-	--poxy-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.06), 0 2px 4px rgba(15, 23, 42, 0.07);
 	--poxy-shadow-md: 0 2px 6px rgba(15, 23, 42, 0.08), 0 8px 20px rgba(15, 23, 42, 0.08);
-	--poxy-header-shadow: 0 1px 3px rgba(15, 23, 42, 0.14), 0 4px 14px rgba(15, 23, 42, 0.1);
-	--poxy-card-border-color: hsl(var(--theme-hue), 22%, 86%);
-	--poxy-code-background-color: hsl(var(--theme-hue), 30%, 97%);
+	--poxy-shadow-lg: 0 4px 12px rgba(15, 23, 42, 0.1), 0 16px 48px rgba(15, 23, 42, 0.2);
 
-	/* anchor-target arrival flash */
-	--poxy-target-flash-color: rgba(255, 196, 0, 0.45);
-	--poxy-target-bar-color: var(--theme-surface8);
+	--poxy-target-flash-color: color-mix(in oklab, #ffc400 45%, transparent);
+	--poxy-lightbox-background-color: rgb(15, 23, 42);
+	--poxy-lightbox-background-opacity: 92%;
+	--poxy-lightbox-caption-color: #d6dbe3;
+}
 
-	/* current section in the floating TOC */
-	--poxy-toc-current-color: hsl(var(--theme-hue), 90%, 25%);
-	--poxy-toc-current-background-color: hsl(var(--theme-hue), 70%, 80%);
-
-	/* footer separator */
-	--poxy-footer-border-color: hsl(var(--theme-hue), 22%, 74%);
-
-	/* translucent (frosted) sticky header */
-	--poxy-header-bg-translucent: hsla(var(--theme-hue), calc(var(--theme-saturation) * 0.5), 55%, 0.8);
-
-	/* blog bylines + index */
-	--poxy-post-meta-color: hsl(var(--theme-hue), 12%, 38%);
-	--poxy-blog-entry-border-color: hsl(var(--theme-hue), 22%, 84%);
-	--poxy-tag-color: hsl(var(--theme-hue), 30%, 25%);
-	--poxy-tag-background-color: hsl(var(--theme-hue), 25%, 84%);
-	--poxy-tag-border-color: hsl(var(--theme-hue), 22%, 74%);
-	--poxy-tag-active-color: hsl(var(--theme-hue), 90%, 32%);
-	--poxy-tag-active-border-color: hsl(var(--theme-hue), 60%, 60%);
-	--poxy-tag-draft-color: hsl(var(--warning-hue), 60%, 22%);
-	--poxy-tag-draft-background-color: hsl(var(--warning-hue), 70%, 82%);
-	--poxy-tag-draft-border-color: hsl(var(--warning-hue), 50%, 62%);
-
-	/* full-size image overlay */
-	--poxy-lightbox-background-color: rgba(15, 23, 42, 0.92);
-	--poxy-lightbox-caption-color: hsl(var(--theme-hue), 15%, 88%);
-	--poxy-lightbox-close-active-color: #ffffff;
-
+/* the header has light text on the accent colour */
+.poxy-theme-light body > header > nav {
+	--poxy-header-color: oklch(calc(0.55 - var(--poxy-dip)) calc(var(--poxy-vivid) * 0.72) var(--poxy-accent-hue));
+	--poxy-raised-color: oklch(calc(0.52 - var(--poxy-dip)) calc(var(--poxy-vivid) * 0.72) var(--poxy-accent-hue));
+	--poxy-surface-1: oklch(0.49 calc(var(--poxy-vivid) * 0.72) var(--poxy-accent-hue));
+	--poxy-surface-2: oklch(0.47 calc(var(--poxy-vivid) * 0.72) var(--poxy-accent-hue));
+	--poxy-border-color: oklch(0.63 calc(var(--poxy-vivid) * 0.6) var(--poxy-accent-hue));
+	--poxy-strong-text-color: #ffffff;
+	--dim-color: #ffffff;
+	--header-link-color: var(--dim-color);
+	--header-link-active-color: var(--poxy-strong-text-color);
+	--poxy-accent-color: #ffffff;
+	--poxy-current-color: #ffffff;
+	--poxy-accent-background-color: oklch(0.43 calc(var(--poxy-vivid) * 0.72) var(--poxy-accent-hue));
 	--sponsor-color: #f8c8dc;
 }

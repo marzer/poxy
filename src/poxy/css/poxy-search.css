@@ -1,0 +1,215 @@
+/*
+	The search window. poxy.js replaces the results that m.css renders.
+*/
+
+.m-doc-search {
+	-webkit-backdrop-filter: blur(4px);
+	backdrop-filter: blur(4px);
+}
+.m-doc-search > .m-container {
+	width: auto;
+	max-width: 46rem;
+}
+.m-doc-search .m-row > [class*="m-col-"] {
+	display: flex;
+	flex-direction: column;
+	float: none;
+	left: 0;
+	width: 100%;
+	max-height: 84vh;
+	margin-top: 8vh;
+	padding: 0 1rem;
+}
+/* the number of results and the keys, below the results */
+.m-doc-search-header {
+	order: 1;
+	z-index: 1;
+	flex: none;
+	height: auto;
+	margin: 0;
+	padding: 0.4rem 1.25rem;
+	border: 1px solid var(--poxy-border-color);
+	border-radius: 0 0 0.75rem 0.75rem;
+	background-color: var(--poxy-surface-1);
+	color: var(--dim-color);
+	font-size: 0.85rem;
+}
+.m-doc-search-content {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	padding: 0;
+	overflow: hidden;
+	border: 1px solid var(--poxy-border-color);
+	border-bottom: none;
+	border-radius: 0.75rem 0.75rem 0 0;
+	box-shadow: var(--poxy-shadow-lg);
+}
+.m-doc-search-content > * {
+	flex: none;
+}
+.m-doc-search input {
+	display: block;
+	height: 3.5rem;
+	margin: 0;
+	padding: 0 1.25rem;
+	border-bottom: 1px solid var(--poxy-border-color);
+	border-radius: 0;
+	background: none;
+	font-family: inherit;
+	font-size: 1.15rem;
+}
+.m-doc-search input:focus {
+	outline: none;
+}
+.m-doc-search input::placeholder {
+	color: var(--dim-color);
+}
+#search-help,
+#search-notfound {
+	padding: 1.5rem;
+	color: var(--dim-color);
+}
+
+#poxy-search-filters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4rem;
+	padding: 0.75rem 1rem 0.25rem;
+}
+#poxy-search-filters[hidden] {
+	display: none;
+}
+#poxy-search-filters button {
+	padding: 0.15rem 0.6rem;
+	border: 1px solid var(--poxy-border-color);
+	border-radius: 1rem;
+	background: none;
+	color: var(--dim-color);
+	font: inherit;
+	font-size: 0.85rem;
+	cursor: pointer;
+}
+#poxy-search-filters button:hover {
+	color: var(--poxy-strong-text-color);
+}
+#poxy-search-filters button[aria-pressed="true"] {
+	border-color: var(--poxy-accent-color);
+	background-color: var(--poxy-accent-background-color);
+	color: var(--poxy-current-color);
+}
+#poxy-search-filters span {
+	margin-left: 0.4em;
+	font-size: 0.9em;
+}
+
+.m-doc-search ul#search-results {
+	flex: 0 1 auto;
+	max-height: none;
+	margin: 0;
+	padding: 0.5rem;
+}
+.m-doc-search ul#search-results li a {
+	display: flex;
+	align-items: center;
+	gap: 0.6rem;
+	padding: 0.3rem 0.6rem;
+	border-radius: 0.35rem;
+}
+.m-doc-search ul#search-results li a,
+.m-doc-search ul#search-results li a:hover {
+	text-decoration: none !important;
+}
+.m-doc-search ul#search-results li#search-current a {
+	background-color: var(--poxy-accent-background-color);
+}
+.m-doc-search ul#search-results li a .m-label,
+.m-doc-search ul#search-results li a .m-label.m-flat {
+	flex: none;
+	float: none;
+	margin: 0;
+}
+.m-doc-search ul#search-results li a .m-label.m-flat {
+	width: 4.75rem;
+	text-align: center;
+}
+.m-doc-search ul#search-results li#search-current a .m-label.m-flat {
+	--poxy-note-color: var(--poxy-current-color);
+
+	background-color: transparent;
+}
+.poxy-result-name,
+.poxy-result-scope {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+.poxy-result-name {
+	flex: 0 1 auto;
+}
+.poxy-result-name mark {
+	padding: 0;
+	background: none;
+	color: var(--poxy-accent-color);
+	font-weight: 600;
+}
+.poxy-result-scope {
+	flex: 1 1 0;
+	min-width: 20%;
+	color: var(--dim-color);
+	font-size: 0.9em;
+	text-align: right;
+}
+#search-current .poxy-result-name,
+#search-current .poxy-result-name mark,
+#search-current .poxy-result-scope {
+	color: var(--poxy-current-color);
+}
+
+#poxy-search-preview {
+	max-height: 9rem;
+	padding: 0.75rem 1.25rem;
+	overflow-y: auto;
+	border-top: 1px solid var(--poxy-border-color);
+}
+
+@media screen and (max-width: 767.98px) {
+	.m-doc-search > .m-container,
+	.m-doc-search .m-row > [class*="m-col-"] {
+		padding: 0;
+	}
+	.m-doc-search .m-row {
+		margin: 0;
+	}
+	.m-doc-search-header {
+		display: none;
+	}
+	/* the content covers the overlay, so the link that closes the search is a button here */
+	.m-doc-search > a {
+		left: auto;
+		bottom: auto;
+		z-index: 1;
+		width: 3.5rem;
+		color: var(--dim-color);
+		font-size: 2rem;
+		line-height: 3.5rem;
+		text-align: center;
+		text-decoration: none;
+	}
+	.m-doc-search > a::before {
+		content: "\d7";
+	}
+	.m-doc-search input {
+		padding-right: 3.5rem;
+	}
+	.m-doc-search-content {
+		position: fixed;
+		inset: 0;
+		max-height: none;
+		border: none;
+		border-radius: 0;
+	}
+	.m-doc-search ul#search-results li a .m-label.m-flat {
+		width: auto;
+	}
+}

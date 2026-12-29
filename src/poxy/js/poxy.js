@@ -1,290 +1,281 @@
-function do_with_debounce(fn)
+/* ---- theme ------------------------------------------------------------------------------------------------------- */
+
+const poxy_theme_key = 'poxy-theme-choice';
+let poxy_default_theme = 'dark';
+
+function get_system_theme()
 {
-	fn();
-	setTimeout(function() { fn(); }, 200);
+	return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+
+function get_default_theme()
+{
+	return poxy_default_theme === 'auto' ? get_system_theme() : poxy_default_theme;
+}
+
+function get_current_theme()
+{
+	return document.documentElement.classList.contains('poxy-theme-light') ? 'light' : 'dark';
+}
+
+function get_chosen_theme()
+{
+	try
+	{
+		return localStorage.getItem(poxy_theme_key);
+	}
+	catch (e) // storage is blocked
+	{
+		return null;
+	}
+}
+
+function apply_theme(theme)
+{
+	if (theme === get_current_theme())
+		return;
+
+	const root = document.documentElement;
+	root.classList.toggle('poxy-theme-light', theme === 'light');
+	root.classList.toggle('poxy-theme-dark', theme !== 'light');
+
+	const meta = document.querySelector('meta[name="theme-color"]');
+	if (meta)
+		meta.content = getComputedStyle(root).backgroundColor;
 }
 
 function set_theme(theme)
 {
-	localStorage.setItem('poxy-theme', theme);
-	document.documentElement.className = 'poxy-theme-' + theme;
-	console.log("poxy theme set to '" + theme + "'");
-}
-
-function initialize_theme(default_theme)
-{
-	current = localStorage.getItem('poxy-theme');
-	if (!current)
-		current = default_theme
-	set_theme(current);
+	apply_theme(theme);
+	try
+	{
+		// a visitor who goes back to the default follows it again
+		if (theme === get_default_theme())
+			localStorage.removeItem(poxy_theme_key);
+		else
+			localStorage.setItem(poxy_theme_key, theme);
+	}
+	catch (e) {}
 }
 
 function toggle_theme()
 {
-	current = localStorage.getItem('poxy-theme');
-	if (!current || current === 'light')
-		set_theme('dark');
-	else
-		set_theme('light');
+	set_theme(get_current_theme() === 'light' ? 'dark' : 'light');
 }
 
-function install_lightbox()
+function initialize_theme(default_theme)
 {
-	const links = document.querySelectorAll('a.poxy-lightbox');
-	if (!links.length)
-		return;
+	const update = function() { apply_theme(get_chosen_theme() || get_default_theme()); };
 
-	let overlay = null;
-	let image = null;
-	let caption = null;
-	let opener = null;
+	document.documentElement.classList.add('poxy-js');
+	poxy_default_theme = default_theme;
+	update();
 
-	function hide()
-	{
-		if (!overlay || overlay.hidden)
-			return;
-		overlay.classList.remove('poxy-lightbox-visible');
-		overlay.hidden = true;
-		image.removeAttribute('src');
-		document.body.classList.remove('poxy-lightbox-open');
-		if (opener)
-			opener.focus();
-		opener = null;
-	}
-
-	function build()
-	{
-		overlay = document.createElement('div');
-		overlay.className = 'poxy-lightbox-overlay';
-		overlay.hidden = true;
-		overlay.setAttribute('role', 'dialog');
-		overlay.setAttribute('aria-modal', 'true');
-
-		const close_button = document.createElement('button');
-		close_button.className = 'poxy-lightbox-close';
-		close_button.setAttribute('type', 'button');
-		close_button.setAttribute('aria-label', 'Close');
-		close_button.innerHTML = '&times;';
-		overlay.appendChild(close_button);
-
-		image = document.createElement('img');
-		overlay.appendChild(image);
-
-		caption = document.createElement('p');
-		caption.className = 'poxy-lightbox-caption';
-		overlay.appendChild(caption);
-
-		overlay.addEventListener('click', hide);
-		document.body.appendChild(overlay);
-	}
-
-	// doxygen gives a captioned image alt="Image" and puts the real text in the figcaption
-	function caption_text(link, img)
-	{
-		const figure = link.closest('figure');
-		const figcaption = figure ? figure.querySelector('figcaption') : null;
-		if (figcaption && figcaption.textContent.trim())
-			return figcaption.textContent.trim();
-		return img ? img.alt : '';
-	}
-
-	function show(href, alt, text)
-	{
-		if (!overlay)
-			build();
-		image.src = href;
-		image.alt = alt || '';
-		caption.textContent = text || '';
-		overlay.hidden = false;
-		document.body.classList.add('poxy-lightbox-open');
-		// a frame between display and opacity, or the transition never runs
-		requestAnimationFrame(function() { overlay.classList.add('poxy-lightbox-visible'); });
-		overlay.querySelector('.poxy-lightbox-close').focus();
-	}
-
-	links.forEach(function(link)
-	{
-		link.addEventListener('click', function(e)
-		{
-			// leave the modified clicks alone: they are how you open the original in a new tab
-			if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0)
-				return;
-			const img = link.querySelector('img');
-			e.preventDefault();
-			opener = link;
-			show(link.href, img ? img.alt : '', caption_text(link, img));
-		});
-	});
-
-	document.addEventListener('keydown', function(e)
-	{
-		if (e.key === 'Escape')
-			hide();
-	});
+	window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', update);
+	window.addEventListener('storage', update);
+	window.addEventListener('pageshow', update); // the back button can restore a page with the old theme
+	window.addEventListener('beforeprint', function() { apply_theme('light'); });
+	window.addEventListener('afterprint', update);
 }
 
-function install_toc_scrollspy()
+/* ---- helpers ----------------------------------------------------------------------------------------------------- */
+
+function make_element(tag, attributes, ...children)
 {
-	const toc = document.getElementById('poxy-toc');
-	// includes the sections around the member documentation, which are not in the TOC
-	const sections = Array.from(document.querySelectorAll('main article section:not(.m-doc-details)'));
-	if (!toc || !sections.length)
+	const element = document.createElement(tag);
+	for (const [name, value] of Object.entries(attributes || {}))
+		element.setAttribute(name, value);
+	element.append(...children);
+	return element;
+}
+
+function get_page_name()
+{
+	const name = decodeURIComponent(window.location.pathname.split('/').pop()) || 'index.html';
+	return /\.html?$/.test(name) ? name : name + '.html'; // some hosts remove the extension
+}
+
+/* ---- sidebar ----------------------------------------------------------------------------------------------------- */
+
+function install_sidebar()
+{
+	const sidebar = document.getElementById('poxy-sidebar');
+	const sections = typeof poxy_navigation === 'undefined' ? [] : poxy_navigation;
+	if (!sidebar || !sections.length)
 		return;
 
 	const root = document.documentElement;
-	const links = new Map(); // section id -> link in the TOC
-	let current = null;
-	let jump_scroll_y = null; // scroll position after the last jump to an anchor
+	const page = get_page_name();
+	const state_key = 'poxy-sidebar:' + window.location.pathname.replace(/[^/]*$/, '');
+	const expanded = new Set();
+	let state = {};
 
-	toc.querySelectorAll('a[href^="#"]').forEach(function(link)
+	try
 	{
-		links.set(link.getAttribute('href').slice(1), link);
-	});
+		state = JSON.parse(sessionStorage.getItem(state_key)) || {};
+	}
+	catch (e) {}
+	const toggled = new Map(state.toggled); // the choices of the reader: href -> is expanded
 
-	// null if no section around the element is in the TOC
-	function find_link(element)
+	function set_expanded(href, is_expanded)
 	{
-		while (element && !links.has(element.id))
-			element = element.parentElement;
-		return element ? links.get(element.id) : null;
+		is_expanded ? expanded.add(href) : expanded.delete(href);
 	}
 
-	function scroll_padding()
+	function expand_parents_of_page(nodes)
 	{
-		return parseFloat(getComputedStyle(root).scrollPaddingTop) || 0;
-	}
-
-	function scroll_range()
-	{
-		return root.scrollHeight - root.clientHeight - 1; // the heights are rounded
-	}
-
-	// a jump puts its target at the top of the window, or lower if the page ends first
-	function find_jumped_to()
-	{
-		if (window.scrollY !== jump_scroll_y)
+		return nodes.some(function([kind, name, href, children])
 		{
-			jump_scroll_y = null;
-			return null;
-		}
-		const target = document.querySelector(':target');
-		if (!target)
-			return null;
-		const offset = target.getBoundingClientRect().top - scroll_padding();
-		const stopped_by_page_end = offset > 0 && window.scrollY >= scroll_range();
-		return Math.abs(offset) <= 1 || stopped_by_page_end ? find_link(target) : null;
+			const has_page = expand_parents_of_page(children);
+			if (has_page)
+				expanded.add(href);
+			return has_page || href === page;
+		});
 	}
 
-	function find_scrolled_to()
+	function make_node([kind, name, href, children])
 	{
-		const tops = sections.map(function(section) { return section.getBoundingClientRect().top; });
-		const range = scroll_range();
-		const scrolled = Math.max(window.scrollY, 0); // negative while safari bounces at the top
-		const remaining = Math.max(range - scrolled, 0);
-		const middle = (scroll_padding() + root.clientHeight) / 2;
-		let line = middle; // the last section that starts above this is current
+		const link = make_element('a', {href: href, title: name});
+		if (kind && kind !== 'module')
+			link.append(make_element('span', {'class': 'poxy-kind', 'data-kind': kind, 'aria-hidden': 'true'}));
+		link.append(make_element('span', {}, name));
+		if (href === page)
+			link.setAttribute('aria-current', 'page');
 
-		// the first and last sections can't scroll to the middle of the window.
-		// the line starts at the first one, and ends at the last one
-		if (range > 0)
+		const item = make_element('li', {}, link);
+		if (!children.length)
+			return item;
+
+		// a big project has thousands of nodes, so a list is not built until it is visible
+		let list = null;
+		const button = make_element('button', {type: 'button', 'aria-label': 'Members of ' + name});
+		const update = function()
 		{
-			const start_shift = Math.max(middle - (tops[0] + scrolled), 0);
-			const end_shift = Math.max(tops[tops.length - 1] - remaining - middle, 0);
-			// on a short page, both shifts have to fit in the scroll range
-			const scale = Math.min(range / (start_shift + end_shift), 1);
-			line -= Math.max(start_shift - scrolled / scale, 0);
-			line += Math.max(end_shift - remaining / scale, 0);
-		}
-
-		for (let i = sections.length; i-- > 0;)
+			const is_expanded = expanded.has(href);
+			if (is_expanded && !list)
+				item.append(list = make_list(children));
+			if (list)
+				list.hidden = !is_expanded;
+			button.setAttribute('aria-expanded', is_expanded);
+		};
+		button.addEventListener('click', function()
 		{
-			if (tops[i] <= line + 1)
-				return find_link(sections[i]);
-		}
-		return null;
+			set_expanded(href, !expanded.has(href));
+			toggled.set(href, expanded.has(href));
+			update();
+		});
+		item.prepend(button);
+		update();
+		return item;
 	}
 
-	// scrollIntoView() can scroll the page too
-	function scroll_toc_to_current()
+	function make_list(nodes)
 	{
-		const toc_box = toc.getBoundingClientRect();
-		const link_box = current.getBoundingClientRect();
-		const margin = link_box.height * 2;
-		if (link_box.top - margin < toc_box.top)
-			toc.scrollTop += link_box.top - margin - toc_box.top;
-		else if (link_box.bottom + margin > toc_box.bottom)
-			toc.scrollTop += link_box.bottom + margin - toc_box.bottom;
+		return make_element('ul', {}, ...nodes.map(make_node));
 	}
 
-	function update()
+	for (const [, , nodes] of sections)
 	{
-		const floating = getComputedStyle(toc).position === 'fixed';
-		const link = floating ? find_jumped_to() || find_scrolled_to() : null;
-		if (link === current)
-			return;
-		if (current)
-			current.removeAttribute('aria-current');
-		current = link;
+		if (nodes.length === 1)
+			expanded.add(nodes[0][2]);
+	}
+	toggled.forEach(function(is_expanded, href) { set_expanded(href, is_expanded); });
+
+	for (const [title, href, nodes] of sections)
+	{
+		expand_parents_of_page(nodes);
+
+		const link = make_element('a', {'class': 'poxy-sidebar-title', href: href}, title);
+		if (href === page)
+			link.setAttribute('aria-current', 'page');
+		sidebar.append(link, make_list(nodes));
+	}
+	sidebar.hidden = false;
+	root.classList.add('poxy-has-sidebar');
+
+	const scroll_to_current = function()
+	{
+		const current = sidebar.querySelector('ul [aria-current]');
 		if (!current)
 			return;
-		current.setAttribute('aria-current', 'location');
+		const box = sidebar.getBoundingClientRect();
+		const link = current.getBoundingClientRect();
+		if (link.top < box.top || link.bottom > box.bottom)
+			sidebar.scrollTop += link.top - box.top - box.height / 3;
+	};
 
-		// the reader may be scrolling the TOC by hand
-		if (!toc.matches(':hover'))
-			scroll_toc_to_current();
+	// the browser has not laid out a closed drawer
+	const wide = window.matchMedia('(min-width: 1000px)');
+	if (wide.matches)
+	{
+		if (state.scroll)
+			sidebar.scrollTop = state.scroll;
+		scroll_to_current();
 	}
 
-	function update_after_jump()
+	window.addEventListener('pagehide', function()
 	{
-		jump_scroll_y = window.scrollY;
-		update();
-	}
-
-	window.addEventListener('scroll', update);
-	window.addEventListener('resize', update);
-	window.addEventListener('load', update_after_jump);
-	window.addEventListener('hashchange', update_after_jump);
-	// a link to the current hash causes no hashchange, and the page scrolls after the click event
-	document.addEventListener('click', function(e)
-	{
-		if (e.target.closest('a[href^="#"]'))
-			requestAnimationFrame(update_after_jump);
-	});
-	update_after_jump();
-}
-
-function install_mcss_search_shim()
-{
-	let showSearch_impl = window.showSearch;
-	window.showSearch = function()
-	{
-		if (window.location.hash == '#search')
+		try
 		{
-			document.getElementById('search-input').focus();
-			return false;
+			sessionStorage.setItem(state_key, JSON.stringify({toggled: [...toggled], scroll: sidebar.scrollTop}));
 		}
-		return showSearch_impl.apply(null);
-	};
-}
-
-document.addEventListener('DOMContentLoaded', install_lightbox);
-document.addEventListener('DOMContentLoaded', install_toc_scrollspy);
-
-/*
-$(function()
-{
-	page_header = $('body > header')[0]
-
-	fix_body_header_padding = function()
-	{
-		document.body.style.paddingTop = page_header.offsetHeight + 'px';
-	};
-
-	$(page_header).resize(function()
-	{
-		do_with_debounce(fix_body_header_padding);
+		catch (e) {}
 	});
 
-	do_with_debounce(fix_body_header_padding);
-});
-*/
+	install_drawer(sidebar, wide, scroll_to_current);
+}
+
+// on a narrow screen the sidebar is a drawer, and it also has the links from the navbar
+function install_drawer(sidebar, wide, on_open)
+{
+	const row = document.querySelector('#navigation .m-row');
+	if (!row)
+		return;
+
+	const button = make_element('button', {
+		id: 'poxy-menu-button',
+		type: 'button',
+		'aria-label': 'Menu',
+		'aria-controls': sidebar.id,
+		'aria-expanded': 'false'
+	});
+	const backdrop = make_element('div', {id: 'poxy-backdrop'});
+
+	const links = make_element('ul', {id: 'poxy-drawer-links'});
+	document.querySelectorAll('#m-navbar-collapse > .m-row > ol > li').forEach(function(item)
+	{
+		if (item.querySelector('.m-doc-search-icon'))
+			return;
+		const copy = item.cloneNode(true);
+		copy.querySelectorAll('[id]').forEach(function(element) { element.removeAttribute('id'); });
+		copy.className = copy.querySelector('ol') ? 'poxy-drawer-menu' : copy.querySelector('.poxy-icon') ? 'poxy-drawer-icon' : '';
+		links.append(copy);
+	});
+	sidebar.prepend(links);
+
+	function set_open(open)
+	{
+		if (open === document.documentElement.classList.contains('poxy-drawer-open'))
+			return;
+		document.documentElement.classList.toggle('poxy-drawer-open', open);
+		button.setAttribute('aria-expanded', open);
+		document.querySelectorAll('main, body > footer').forEach(function(element) { element.inert = open; });
+		if (open)
+			on_open();
+		else
+			button.focus();
+	}
+
+	button.addEventListener('click', function() { set_open(button.getAttribute('aria-expanded') !== 'true'); });
+	backdrop.addEventListener('click', function() { set_open(false); });
+	document.addEventListener('keydown', function(e)
+	{
+		if (e.key === 'Escape')
+			set_open(false);
+	});
+	wide.addEventListener('change', function() { set_open(false); });
+	window.addEventListener('pagehide', function() { set_open(false); }); // the back button can restore the page
+
+	row.prepend(button);
+	sidebar.after(backdrop);
+}

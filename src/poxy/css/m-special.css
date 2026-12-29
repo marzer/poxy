@@ -4,17 +4,6 @@
 	I hacked an additional colour class into m.css: the 'special' theme colour. it's purple.
 */
 
-.m-special:not(.m-note, .m-button) a
-{
-	color: var(--special-color);
-}
-.m-special:not(.m-note, .m-button) a:hover,
-.m-special:not(.m-note, .m-button) a:focus,
-.m-special:not(.m-note, .m-button) a:active
-{
-	color: var(--special-link-active-color);
-}
-
 table.m-table td.m-special,
 table.m-table th.m-special {
 	padding-left: 0.4375rem;
@@ -175,6 +164,6 @@ div.m-plot svg .m-bar.m-special,
 	stroke: var(--special-color);
 }
 
-.m-container-inflatable section:target .m-note.m-info {
-	border-color: var(--info-color);
+.m-container-inflatable section:target .m-note.m-special {
+	border-color: var(--special-color);
 }

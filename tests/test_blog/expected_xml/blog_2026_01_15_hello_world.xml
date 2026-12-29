@@ -5,9 +5,7 @@
 		<title>Hello, World!</title>
 		<briefdescription></briefdescription>
 		<detaileddescription>
-			<para>
-				<mcss:footernavigation xmlns:mcss="http://mcss.mosra.cz/doxygen/"/>
-			</para>
+			<para> <mcss:footernavigation xmlns:mcss="http://mcss.mosra.cz/doxygen/"/></para>
 			<para>The legacy single-file form: no front matter, title from the H1, date from the filename.</para>
 			<sect1 id="blog_2026_01_15_hello_world_1blog_2026_01_15_hello_world_a_section">
 				<title>A section</title>

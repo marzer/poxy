@@ -10,9 +10,6 @@ them, so the documentation reads as if the definitions had always lived in the p
 
 import typing
 
-from lxml import etree
-
-from .. import xml_utils
 from ..project import Context
 from ..utils import *
 from ..xml_utils import require
@@ -96,10 +93,17 @@ def find_implementation_headers(context: Context, documents: Documents) -> list[
     for path, _ in context.implementation_headers:
         if path not in resolved:
             context.warning(rf"implementation_headers: nothing matched for '{path}'")
+    for header in headers:
+        for impl in header.impls:
+            if impl.path in resolved:
+                context.warning(
+                    rf"implementation_headers: '{impl.path}' is an implementation header of '{header.path}', so the "
+                    rf"documentation of the headers assigned to '{impl.path}' is lost; assign them to '{header.path}'"
+                )
     return headers
 
 
-def fold_implementation_header_index_entries(index_root, public_id_by_impl_id: dict) -> bool:
+def fold_implementation_header_index_entries(index_root, public_id_by_impl_id: dict):
     """
     Fold each implementation header's <doxygenindex> entry into its public header's entry: move the impl
     header's <member>s onto the public header's <compound> and drop the impl entry, so the index reads as if
@@ -107,7 +111,6 @@ def fold_implementation_header_index_entries(index_root, public_id_by_impl_id: d
 
     `public_id_by_impl_id` maps an implementation-header compound id to its public-header compound id.
     """
-    changed = False
     compounds_by_id = {c.get(r'refid'): c for c in index_root.findall(r'compound')}
     for compound in list(index_root.findall(r'compound')):
         hid = public_id_by_impl_id.get(compound.get(r'refid'))
@@ -119,8 +122,6 @@ def fold_implementation_header_index_entries(index_root, public_id_by_impl_id: d
                 compound.remove(member)
                 target.append(member)
         index_root.remove(compound)
-        changed = True
-    return changed
 
 
 def extract_implementation_nodes(documents: Documents, headers: list[PublicHeader]) -> dict:
@@ -159,16 +160,17 @@ def merge_implementation_nodes(context: Context, documents: Documents, headers: 
             namespace_ids.add(node.get(r'refid'))
             merged = True
 
+        # a member group is a section of the kind 'user-defined', and the header is the name of the group
+        section_key = lambda section: (section.get(r'kind'), section.findtext(r'header'))
         sections = {}
         for section in compounddef.findall(r'sectiondef'):
-            sections.setdefault(section.get(r'kind'), section)
+            sections.setdefault(section_key(section), section)
         for node in nodes:
             if node.tag != r'sectiondef':
                 continue
-            section = sections.get(node.get(r'kind'))
-            if section is None:
+            section = sections.setdefault(section_key(node), node)
+            if section is node:
                 compounddef.append(node)
-                sections[node.get(r'kind')] = node
                 merged = True
                 continue
             member_ids = {m.get(r'id') for m in section.findall(r'memberdef')}
@@ -178,9 +180,7 @@ def merge_implementation_nodes(context: Context, documents: Documents, headers: 
                     member_ids.add(memberdef.get(r'id'))
                     merged = True
 
-        if merged:
-            doc.changed = True
-        else:
+        if not merged:
             context.warning(rf"implementation_header: nothing extracted for '{header.path}'")
 
     for header in headers:
@@ -193,54 +193,50 @@ def delete_implementation_headers(context: Context, documents: Documents, header
     impl_ids = {impl.id for header in headers for impl in header.impls}
     for id in impl_ids:
         delete_document(documents, id, logger=context.verbose_logger)
-    for doc, compounddef in compounds(documents, r'dir'):
+    for _, compounddef in compounds(documents, r'dir'):
         for innerfile in compounddef.findall(r'innerfile'):
             if innerfile.get(r'refid') in impl_ids:
                 compounddef.remove(innerfile)
-                doc.changed = True
-
-
-def relink_implementation_header_refs(xml_text: str, iid: str, hid: str, impl_path: str, header_path: str) -> str:
-    """
-    Re-home a merged-away implementation header onto its public header within one XML file's text.
-
-    When an implementation header's compound (id `iid`, path `impl_path`) is merged into the public header
-    (`hid`, `header_path`) and then deleted, the result should read as if the definitions had always lived in
-    the public header - no reference to the old compound may survive. We rewrite:
-      - <compoundref>/<refid> that point at the old file compound,
-      - file-scoped member <id>s and every <refid> to them (these are prefixed with the old compound id; the
-        leading quote anchors the match to the start of an id value so a longer compound id that merely shares
-        the prefix is never corrupted),
-      - the source path.
-
-    The <doxygenindex>'s own `<compound kind="file" refid="{iid}">` entries are NOT relinked here (that would
-    duplicate the public header in the file list); they are folded into the public header's entry beforehand by
-    fold_implementation_header_index_entries.
-    """
-    if iid in xml_text:
-        xml_text = xml_text.replace(rf'compoundref="{iid}"', rf'compoundref="{hid}"')
-        xml_text = xml_text.replace(rf'refid="{iid}"', rf'refid="{hid}"')
-        xml_text = xml_text.replace(rf'"{iid}_1', rf'"{hid}_1')
-    if impl_path in xml_text:
-        # a longer path that contains impl_path is a different file
-        path = rf'(?<![\w./\\-]){re.escape(impl_path)}(?![\w-]|\.\w)'
-        xml_text = re.sub(path, lambda _: header_path, xml_text)
-    return xml_text
 
 
 def relink_implementation_headers(context: Context, documents: Documents, headers: list[PublicHeader]):
+    """
+    Replaces the id and the path of each implementation header with those of its public header, because the
+    compound of the implementation header is deleted.
+
+    The ids of file-scoped members begin with the id of the compound. The <compound> of the implementation header
+    in the <doxygenindex> must be gone already (see fold_implementation_header_index_entries), because this would
+    make it a duplicate of the public header.
+    """
+    ids = {impl.id: header.id for header in headers for impl in header.impls}
+    paths = {impl.path: header.path for header in headers for impl in header.impls}
+    if not ids:
+        return
+    context.verbose(r'Re-linking implementation headers')
+    id_pattern = re.compile(rf'{regex_trie(*ids)}(?=_1|$)')
+    # a longer path that contains the path of the header is a different file
+    path_pattern = re.compile(rf'(?<![\w./\\-]){regex_trie(*paths)}(?![\w-]|\.\w)')
+
+    def relink_id(value: str) -> str:
+        m = id_pattern.match(value)
+        return ids[m[0]] + value[m.end() :] if m else value
+
+    def relink_paths(text: str) -> str:
+        return path_pattern.sub(lambda m: paths[m[0]], text)
+
     for doc in documents.values():
-        text = original = etree.tostring(doc.root, encoding=r'unicode')
-        for header in headers:
-            for impl in header.impls:
-                text = relink_implementation_header_refs(text, impl.id, header.id, impl.path, header.path)
-        if text != original:
-            context.verbose(rf"Re-linked implementation headers in '{doc.path}'")
-            doc.root = xml_utils.read(text)
-            doc.changed = True
+        for elem in doc.root.iter():
+            for name, value in elem.items():
+                new_value = relink_id(value) if name in (r'id', r'refid', r'compoundref') else relink_paths(value)
+                if new_value != value:
+                    elem.set(name, new_value)
+            if elem.text:
+                elem.text = relink_paths(elem.text)
+            if elem.tail:
+                elem.tail = relink_paths(elem.tail)
 
 
-def fold_implementation_headers_in_tagfile(tagfile_root, headers: list[PublicHeader]) -> bool:
+def fold_implementation_headers_in_tagfile(tagfile_root, headers: list[PublicHeader]):
     """
     Apply the implementation-header merge to the doxygen tagfile so it, too, reads as if the definitions had
     always lived in the public header (otherwise a downstream project consuming the tagfile gets broken links
@@ -250,7 +246,6 @@ def fold_implementation_headers_in_tagfile(tagfile_root, headers: list[PublicHea
       - drop now-meaningless <includes> of the merged-away headers,
       - remap page references (<filename>/<anchorfile>) from the impl page to the public page.
     """
-    changed = False
     page_remap = {rf'{impl.id}.html': rf'{header.id}.html' for header in headers for impl in header.impls}
     impl_ids = {impl.id for header in headers for impl in header.impls}
 
@@ -280,17 +275,12 @@ def fold_implementation_headers_in_tagfile(tagfile_root, headers: list[PublicHea
                     target.append(child)
                     existing.add((child.tag, child.text))
             tagfile_root.remove(src)
-            changed = True
 
     for compound in tagfile_root.findall(r'compound'):
         for inc in list(compound.findall(r'includes')):
             if inc.get(r'id') in impl_ids:
                 compound.remove(inc)
-                changed = True
 
     for elem in tagfile_root.iter():
         if elem.tag in (r'filename', r'anchorfile') and elem.text in page_remap:
             elem.text = page_remap[elem.text]
-            changed = True
-
-    return changed

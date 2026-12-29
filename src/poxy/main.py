@@ -9,6 +9,7 @@ The various entry-point methods used when poxy is invoked from the command line.
 
 import argparse
 import datetime
+import itertools
 import subprocess
 import sys
 import zipfile
@@ -17,24 +18,23 @@ from pathlib import Path
 import colorama
 from colorama import Fore, Style
 
-from . import config, css, doxygen, emoji, git_tags, graph, mcss, paths
+from . import config, css, doxygen, emoji, git_tags, mcss, paths
 from .mdfilter import slugify
 from .run import run
 from .schemas import SchemaError
 from .utils import *
 from .version import *
-from .workers import worker_command
+from .workers import start_worker, worker_command
 
 
 def _invoker(func, **kwargs):
     colorama.init()
     try:
         func(**kwargs)
+    except KeyboardInterrupt:
+        sys.exit(130)
     except WarningTreatedAsError as err:
         print(rf'{Style.BRIGHT}{Fore.RED}error:{Style.RESET_ALL} {err} (warning treated as error)', file=sys.stderr)
-        sys.exit(1)
-    except graph.GraphError as err:
-        print_exception(err, include_type=True, include_traceback=True, skip_frames=1)
         sys.exit(1)
     except SchemaError as err:
         print(err, file=sys.stderr)
@@ -75,8 +75,8 @@ def bug_report(args: argparse.Namespace):
     paths.BUG_REPORT_DIR.mkdir(exist_ok=True, parents=True)
 
     print(r'Invoking poxy')
-    result = subprocess.run(
-        args=worker_command(
+    process = start_worker(
+        worker_command(
             args,
             r'--verbose',
             r'--nocleanup',
@@ -87,19 +87,17 @@ def bug_report(args: argparse.Namespace):
             str(paths.BUG_REPORT_DIR / r'temp'),
             r'--copy-config-to',
             str(paths.BUG_REPORT_DIR),
-        ),
-        cwd=str(Path.cwd()),
-        capture_output=True,
-        encoding='utf-8',
+        )
     )
+    stdout, stderr = process.communicate()
 
-    if result.stdout:
+    if stdout:
         print(r'Writing stdout')
-        write_text(paths.BUG_REPORT_DIR / r'stdout.txt', result.stdout)
+        write_text(paths.BUG_REPORT_DIR / r'stdout.txt', stdout)
 
-    if result.stderr:
+    if stderr:
         print(r'Writing stderr')
-        write_text(paths.BUG_REPORT_DIR / r'stderr.txt', result.stderr)
+        write_text(paths.BUG_REPORT_DIR / r'stderr.txt', stderr)
 
     print(r'Writing metadata')
     try:
@@ -109,7 +107,7 @@ def bug_report(args: argparse.Namespace):
     metadata = {
         r'version': VERSION_STRING,
         r'args': sys.argv[1:],
-        r'returncode': result.returncode,
+        r'returncode': process.returncode,
         r'doxygen': doxygen_version,
     }
     write_text(paths.BUG_REPORT_DIR / r'metadata.txt', ''.join(f'{k}: {v}\n' for k, v in metadata.items()))
@@ -186,7 +184,7 @@ def main(invoker=True):
     )
     args.add_argument(
         r'--theme',  #
-        choices=[r'light', r'dark', r'custom'],
+        choices=[r'auto', r'light', r'dark', r'custom'],
         default=None,
         help=r'sets the default visual theme (default: read from config)',
     )
@@ -247,7 +245,6 @@ def main(invoker=True):
         action=r'store_true',
         help=argparse.SUPPRESS,  #
     )
-    args.add_argument(r'--xml-v2', action=r'store_true', help=argparse.SUPPRESS)  #
     args.add_argument(r'--worker', action=r'store_true', help=argparse.SUPPRESS)  #
     # --git-tags passes this to every non-default tag worker, so feed.xml/sitemap.xml/404.html exist
     # exactly once, at the site root, rather than once per version advertising root-absolute URLs
@@ -375,8 +372,6 @@ def main(invoker=True):
             keep_original_xml=args.keep_original_xml,
             worker=args.worker,
             post_build_only=args.post_build_only,
-            # kwargs:
-            xml_v2=args.xml_v2,
         )
 
 
@@ -397,6 +392,22 @@ def blog_post_stem(date: datetime.date, title: str) -> str:
     """The 'YYYY-MM-DD_slug' name of a new post. Always parseable by blog.parse_post_stem."""
     # a wholly non-latin title (CJK, emoji, punctuation) slugifies to nothing, hence the fallback
     return rf'{date:%Y-%m-%d}_{slugify(title) or r"post"}'
+
+
+def blog_post_path(blog_dir: Path, date: datetime.date, title: str, in_directory: bool) -> Path:
+    """The path of a new post. This is an existing file only if that is a post with the same date and slug."""
+    slug = slugify(title)
+    file = Path(blog_dir, rf'{blog_post_stem(date, title)}.md')
+    if in_directory:
+        index = Path(blog_dir, rf'{date:%Y-%m-%d}', r'index.md')
+        if not index.exists():
+            return index
+        slug = '' if slug == r'index' else slug
+        file = index.with_name(rf'{slug or r"post"}.md')
+    if slug:
+        return file
+    numbered = (file.with_name(rf'{file.stem}_{i}.md') for i in itertools.count(2))
+    return next(f for f in itertools.chain([file], numbered) if not f.exists())
 
 
 def blog_post_front_matter(title: str, date=None, draft=False, tags=None) -> str:
@@ -435,34 +446,17 @@ def split_config_and_title(first, second):
 
 def resolve_config_path(value):
     """Locates the poxy.toml governing a poxyblog invocation, or None when there isn't one."""
-    if value is None:
-        cwd = Path.cwd()
-        for directory in (cwd, *cwd.parents):
-            for candidate in config.CONFIG_CANDIDATES:
-                path = Path(directory, candidate)
-                if path.is_file():
-                    return path
-        return None
-    path = coerce_path(value).resolve()
-    if path.is_file():
-        return path
-    if not path.is_dir():
-        raise Error(rf"'{path}' did not exist")
-    for candidate in config.CONFIG_CANDIDATES:
-        found = Path(path, candidate)
-        if found.is_file():
-            return found
-    raise Error(rf"no poxy.toml found in '{path}'")
+    if value is not None:
+        return config.find_config(value)
+    cwd = Path.cwd()
+    candidates = [Path(d, c) for d in (cwd, *cwd.parents) for c in config.CONFIG_CANDIDATES]
+    return next((c for c in candidates if c.is_file()), None)
 
 
 def resolve_blog_dir(config_path):
     """Reads '[blog] dir' and resolves it relative to the config file, the way poxy itself does."""
     if config_path is None:
         return Path(Path.cwd(), r'blog')
-    try:
-        import tomllib as toml
-    except ImportError:
-        import tomli as toml  # pyright: ignore[reportMissingImports]
     try:
         data = toml.loads(read_all_text_from_file(config_path))
     except Exception as exc:
@@ -545,10 +539,7 @@ def main_blog_post(invoker=True):
     if blog_dir != Path(Path.cwd(), r'blog'):
         print(rf'Blog directory: {Style.BRIGHT}{blog_dir}{Style.RESET_ALL}')
 
-    if args.dir:
-        file = Path(blog_dir, rf'{date:%Y-%m-%d}', r'index.md')
-    else:
-        file = Path(blog_dir, rf'{blog_post_stem(date, title)}.md')
+    file = blog_post_path(blog_dir, date, title, in_directory=args.dir)
 
     if args.verbose:
         print(rf'Config: {config_path if config_path is not None else "(none found)"}')

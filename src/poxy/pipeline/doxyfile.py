@@ -5,9 +5,10 @@
 # SPDX-License-Identifier: MIT
 """
 Input-preparation stage: builds the locked-down Doxyfile and pre-processes markdown + tagfile inputs
-before Doxygen runs. Extracted verbatim from run.py.
+before Doxygen runs.
 """
 
+import collections
 import sys
 from urllib.parse import quote
 
@@ -147,13 +148,25 @@ DOXYGEN_DEFAULTS = (
 )
 
 
+def find_ambiguous_markdown_stems(context: Context) -> list:
+    """The slugs of the stems that more than one markdown input has. See mdfilter.label_prefix()."""
+    files = set()
+    for path in context.sources.paths:
+        files.update(get_all_files(path, any=context.sources.patterns) if path.is_dir() else (path,))
+    files -= {path.resolve() for path in context.source_excludes}
+    stems = collections.Counter(
+        mdfilter.slugify(file.stem)
+        for file in files
+        if file.suffix.lower() in (r'.md', r'.markdown') and file.name not in AI_INSTRUCTION_FILES
+    )
+    return sorted(stem for stem, count in stems.items() if stem and count > 1)
+
+
 def preprocess_doxyfile(context: Context):
     assert context is not None
     assert isinstance(context, Context)
 
-    with doxygen.Doxyfile(
-        input_path=None, output_path=context.doxyfile_path, cwd=context.input_dir, logger=context.verbose_logger
-    ) as df:
+    with doxygen.Doxyfile(context.doxyfile_path, cwd=context.input_dir, logger=context.verbose_logger) as df:
         df.append()
         df.append(r'#---------------------------------------------------------------------------')
         df.append(r'# marzer/poxy')
@@ -180,18 +193,10 @@ def preprocess_doxyfile(context: Context):
         )
         df.add_value(r'ENABLED_SECTIONS', r'poxy_supports_concepts')
 
-        if context.xml_v2:
-            df.set_value(r'INLINE_INHERITED_MEMB', False)
-
-        if context.generate_tagfile:
-            df.set_value(r'GENERATE_TAGFILE', context.tagfile_path)
-        else:
-            df.set_value(r'GENERATE_TAGFILE', None)
+        # always needed: some versions only write the concepts of a group here
+        df.set_value(r'GENERATE_TAGFILE', context.tagfile_path)
 
         df.set_value(r'NUM_PROC_THREADS', min(context.threads, 32))
-
-        df.set_value(r'CLANG_OPTIONS', rf'-std=c++{context.cpp % 100}')
-        df.add_value(r'CLANG_OPTIONS', r'-Wno-everything')
 
         if context.main_page:
             df.set_value(r'USE_MDFILE_AS_MAINPAGE', context.main_page)
@@ -219,6 +224,10 @@ def preprocess_doxyfile(context: Context):
         # just the special main_page/changelog temp copies). quoting survives format_for_doxyfile's own
         # quoting (it escapes inner ") so paths with spaces are handled.
         md_filter = rf'"{sys.executable}" "{Path(paths.PACKAGE, r"mdfilter.py")}"'
+        if sys.platform == r'win32':
+            # cmd.exe removes the first and last quote of a command that starts with a quote
+            md_filter = rf'call {md_filter}'
+        md_filter = ' '.join((md_filter, *find_ambiguous_markdown_stems(context)))
         df.set_value(r'FILTER_PATTERNS', [rf'*.md={md_filter}', rf'*.markdown={md_filter}'])
 
         df.set_value(r'EXCLUDE', context.html_dir)
@@ -308,24 +317,16 @@ def preprocess_temp_pages(context: Context):
         assert path.parent == context.temp_pages_dir
         assert_existing_file(path)
 
-        text = read_all_text_from_file(path, logger=context.verbose_logger).strip()
-        text = text.replace('\r\n', '\n')
-        text = re.sub(r'\n<br[ \t]*/?><br[ \t]*/?>\n', r'', text)
-        # NB the main page stays markdown, so mdfilter still handles its entity protection
+        text, is_utf8 = mdfilter.read_markdown(path)
+        if not is_utf8:
+            context.warning(rf'{attr_name}: the file is not valid utf-8')
+        text = mdfilter.sub_outside_code(r'(?m)^<br[ \t]*/?><br[ \t]*/?>\n{1,2}', r'', text.strip())
+        # NB the main page stays markdown, so mdfilter still applies the other passes to it
 
         if attr_name == 'changelog':
-            # label first, on the untouched text, so slugs come from the real heading wording rather than
-            # from rewritten issue links or sentinels. markdown_to_dox's own labelling is then a no-op.
-            # skip_title because markdown_to_dox consumes the leading heading as the page title
-            text = mdfilter.label_headings(mdfilter.setext_to_atx(text), r'poxy_changelog', skip_title=True)
             if context.repo:
                 text = link_repo_references(text, context.repo)
-
-            # a .dox is not matched by FILTER_PATTERNS, so the entity protection mdfilter would have
-            # applied to a .md has to happen here instead
-            text = text.replace(r'@', mdfilter.SENTINEL_AT)
-            text = mdfilter.protect_entities(text)
-            text = dox.markdown_to_dox(text, r'poxy_changelog', r'Changelog', toc=True)
+            text = dox.markdown_to_dox(text, r'poxy_changelog', r'Changelog', toc=True, has_commands=False)
 
         write_text(path, text, logger=context.verbose_logger)
 

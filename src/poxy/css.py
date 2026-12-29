@@ -7,19 +7,19 @@
 Functions for working with CSS files.
 """
 
+import math
+
 from . import paths
 from .utils import *
 
-RX_COMMENT = re.compile(r'''/[*].+?[*]/''', flags=re.DOTALL)
+RX_COMMENT = re.compile(r'''/[*].*?[*]/''', flags=re.DOTALL)
 RX_IMPORT = re.compile(r'''@import\s+url\(\s*['"]?\s*(.+?)\s*['"]?\s*\)\s*;''', flags=re.I)
-RX_MCSS_FILENAME = re.compile(r'(?:m|pygments)-[a-z0-9_-]+[.]css$', flags=re.I)
 RX_GOOGLE_FONT = re.compile(
     r'''url\(\s*['"]?(https://fonts[.]gstatic[.]com/[a-z0-9_/%+?:-]+?[.]woff2)['"]?\s*\)''', flags=re.I
 )
 
 
 def strip_comments(text) -> str:
-    global RX_COMMENT
     return RX_COMMENT.sub('', text)
 
 
@@ -31,16 +31,8 @@ def strip_quotes(text):
     return text
 
 
-def has_mcss_filename(path) -> bool:
-    path = str(path).lower()
-    if path.endswith(r'm-special.css'):
-        return False
-
-    global RX_MCSS_FILENAME
-    return bool(RX_MCSS_FILENAME.match(path))
-
-
 def resolve_imports(text, cwd=None, use_cached_fonts=True) -> tuple[str, bool]:
+    """Returns the text with the contents of the imported files, and true if one of them is a file of m.css."""
     if cwd is None:
         cwd = Path.cwd()
     cwd = coerce_path(cwd).resolve()
@@ -49,13 +41,9 @@ def resolve_imports(text, cwd=None, use_cached_fonts=True) -> tuple[str, bool]:
     had_mcss_files = False
 
     def match_handler(m):
-        global RX_MCSS_THEME
-        nonlocal cwd
         nonlocal had_mcss_files
-        nonlocal use_cached_fonts
 
         import_path = strip_quotes(m[1].strip())
-        had_mcss_files = had_mcss_files or has_mcss_filename(import_path)
         path: typing.Optional[Path] = None
         path_ok = lambda: path is not None and path.exists() and path.is_file()
 
@@ -82,16 +70,14 @@ def resolve_imports(text, cwd=None, use_cached_fonts=True) -> tuple[str, bool]:
         text = f'\n\n{header}\n{text}\n\n'
 
         res = resolve_imports(text, cwd=path.parent, use_cached_fonts=use_cached_fonts)
-        had_mcss_files = had_mcss_files or res[1]
+        had_mcss_files = had_mcss_files or res[1] or paths.MCSS in path.resolve().parents
         return res[0]
 
-    global RX_IMPORT
     return (RX_IMPORT.sub(match_handler, text), had_mcss_files)
 
 
 def resolve_google_fonts(text, use_cached_fonts=True) -> str:
     def match_handler(m):
-        global RX_GOOGLE_FONT
         uri = strip_quotes(m[1].strip())
         file_name = uri[uri.rfind('/') + 1 :]
         paths.FONTS.mkdir(exist_ok=True)
@@ -105,51 +91,18 @@ def resolve_google_fonts(text, use_cached_fonts=True) -> str:
 
         return rf"url('fonts/{file_name}')"
 
-    global RX_GOOGLE_FONT
     return RX_GOOGLE_FONT.sub(match_handler, text)
 
 
 def minify(text) -> str:
-    text = text.replace('\t', ' ')
-    text = re.sub(r'\n[ \t]*[{]', ' {\n', text)
-    text = re.sub(r'[ \t]+\n', '\n', text)
-    text = re.sub(r'\n\n+', '\n', text)
-
-    pos = 0
-    open_brackets = []
-    while pos < len(text):
-        if text[pos : pos + 2] == r'/*':
-            pos += 2
-            while pos < len(text) - 1:
-                if text[pos : pos + 2] == r'*/':
-                    pos += 2
-                    break
-                pos += 1
-        else:
-            if text[pos] == r'{':
-                open_brackets.append(pos)
-            elif text[pos] == r'}':
-                if open_brackets:
-                    block_content = text[open_brackets[-1] + 1 : pos].strip().replace('\n', ' ')
-                    block_content = re.sub(r'[ \t][ \t]+', ' ', block_content)
-                    if r'{' not in block_content and r'}' not in block_content:
-                        semis = 0
-                        for c in block_content:
-                            if c == ';':
-                                semis += 1
-                            if semis >= 4:
-                                break
-                        if semis <= 4 and len(block_content) <= 100:
-                            new_block = rf'{{ {block_content} }}'
-                            text = text[: open_brackets[-1]] + new_block + text[pos + 1 :]
-                            pos = open_brackets[-1] - 1 + len(new_block) - 1
-                    open_brackets.pop()
-            pos += 1
-
-    text = re.sub(r'[{]\s+?[}]', r'{}', text)
-    text = re.sub(r'[ \t][ \t]+', ' ', text)
-    text = re.sub(r'\n[ \t]+([^ \t])', r'\n\1', text)
-    return text
+    """One line for each rule. Comments stay."""
+    verbatim = r'''("[^"]*"|'[^']*'|/\*.*?\*/)'''
+    keep = lambda m: m[1] or m[2]
+    text = re.sub(rf'{verbatim}|()\s+', lambda m: m[1] or ' ', text, flags=re.DOTALL)
+    text = re.sub(rf'{verbatim}|\s*([{{}};,>])\s*', keep, text, flags=re.DOTALL)
+    text = re.sub(rf'{verbatim}|;(}})', keep, text, flags=re.DOTALL)
+    text = re.sub(r'\s*(/\*.*?\*/)\s*', r'\n\1\n', text, flags=re.DOTALL)
+    return re.sub(rf'{verbatim}|}}(?=[^}}\n])', lambda m: m[1] or '}\n', text, flags=re.DOTALL).strip()
 
 
 def regenerate_builtin_styles(use_cached_fonts=True):
@@ -181,10 +134,30 @@ The license for that project is as follows:
         write_text(theme_dest_file, text, logger=True)
 
 
+def hex_to_oklch(text: str) -> tuple[float, float, float]:
+    """Converts #rgb or #rrggbb to (lightness 0..1, chroma, hue in degrees)."""
+    digits = text.strip().lstrip(r'#')
+    if len(digits) == 3:
+        digits = ''.join(d * 2 for d in digits)
+    if not re.fullmatch(r'[0-9a-fA-F]{6}', digits):
+        raise ValueError(rf"expected a colour like '#5b9dd9', got {text!r}")
+
+    # https://bottosson.github.io/posts/oklab/
+    channels = [int(digits[i : i + 2], 16) / 255 for i in (0, 2, 4)]
+    r, g, b = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b) ** (1 / 3)
+    m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b) ** (1 / 3)
+    s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b) ** (1 / 3)
+    lightness = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
+    green_red = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+    blue_yellow = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+    return lightness, math.hypot(green_red, blue_yellow), math.degrees(math.atan2(blue_yellow, green_red)) % 360
+
+
 __all__ = [
+    'hex_to_oklch',
     'strip_comments',
     'strip_quotes',
-    'has_mcss_filename',
     'resolve_imports',
     'resolve_google_fonts',
     'minify',

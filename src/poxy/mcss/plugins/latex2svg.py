@@ -65,11 +65,11 @@ default_params = {
 }
 
 libgs = find_library('gs')
-if not libgs and hasattr(os.environ, 'LIBGS'):
-    libgs = str(getattr(os.environ, 'LIBGS'))
+if not libgs and 'LIBGS' in os.environ:
+    libgs = os.environ['LIBGS']
     if not os.path.exists(libgs):
         libgs = None
-if not hasattr(os.environ, 'LIBGS') and not libgs:
+if 'LIBGS' not in os.environ and not libgs:
     if sys.platform == 'darwin':
         # Fallback to homebrew Ghostscript on macOS
         homebrew_libgs = '/usr/local/opt/ghostscript/lib/libgs.dylib'
@@ -155,7 +155,7 @@ def latex2svg(code, params=default_params, working_directory=None):
                 .replace('{{ fontsize }}', str(fontsize))
                 .replace('{{ code }}', code))
 
-    with open(os.path.join(working_directory, 'code.tex'), 'w') as f:
+    with open(os.path.join(working_directory, 'code.tex'), 'w', encoding='utf-8') as f:
         f.write(document)
 
     # Run LaTeX and create DVI file
@@ -185,7 +185,7 @@ def latex2svg(code, params=default_params, working_directory=None):
     except FileNotFoundError:
         raise RuntimeError('dvisvgm not found')
 
-    with open(os.path.join(working_directory, 'code.svg'), 'r') as f:
+    with open(os.path.join(working_directory, 'code.svg'), 'r', encoding='utf-8') as f:
         svg = f.read()
 
     # Parse dvisvgm output for size and alignment

@@ -73,9 +73,16 @@ def test_split_front_matter_is_a_no_op_without_a_leading_fence():
         assert body == text
 
 
-def test_split_front_matter_leaves_an_unterminated_fence_alone():
-    text = '+++\ntitle = "Hi"\n\nbody with no closing fence\n'
-    assert blog.split_front_matter(text) == (None, text)
+def test_split_front_matter_rejects_an_unterminated_block():
+    # as body text, the 'draft = true' in it would have no effect
+    with pytest.raises(Error, match=r'x\.md.*no closing \+\+\+'):
+        blog.split_front_matter('+++\ndraft = true\n\nbody\n', Path('x.md'))
+
+
+def test_a_byte_order_mark_does_not_hide_the_front_matter():
+    assert blog.split_front_matter('\ufeff+++\ndraft = true\n+++\nBody.\n') == ('draft = true', 'Body.\n')
+    assert blog.split_front_matter('\ufeff# Title\n') == (None, '# Title\n')
+    assert blog.has_yaml_front_matter('\ufeff---\ntitle: Hi\n---\n')
 
 
 def test_parse_front_matter_accepts_the_documented_keys():
@@ -166,6 +173,26 @@ def test_rewrite_asset_links_keeps_the_anchor_around_a_linked_image():
     assert out.rstrip().endswith('</a>@endhtmlonly')
 
 
+@pytest.mark.parametrize(
+    'body, expected',
+    [
+        ('[data](results.csv)', '[data](blog/p/results.csv)'),
+        ('[`data`](./sub/a.pdf "title")', '[`data`](blog/p/sub/a.pdf "title")'),
+        ('`[data](results.csv)`', '`[data](results.csv)`'),
+        ('[data](other.csv) [x](https://example.com/results.csv)', None),
+    ],
+)
+def test_rewrite_asset_links_points_links_at_the_staged_copy(body, expected):
+    assets = [{'name': name, 'path': Path(name)} for name in ('results.csv', 'sub/a.pdf')]
+    assert blog.rewrite_asset_links(body, assets, 'blog/p') == (expected or body)
+
+
+def test_rewrite_asset_links_of_a_thumbnail():
+    assets = [{'name': name, 'path': Path(name)} for name in ('small.png', 'full.png')]
+    out = blog.rewrite_asset_links('[![alt](small.png)](full.png)\n', assets, 'blog/p')
+    assert out.startswith('@htmlonly<a href="blog/p/full.png"><img class="m-image" src="blog/p/small.png"')
+
+
 def test_enumerate_posts_finds_both_the_file_and_directory_forms(tmp_path):
     (tmp_path / '2026-01-15_single.md').write_text('# A\n', encoding='utf-8')
     folder = tmp_path / '2026-02-20'
@@ -227,6 +254,15 @@ def test_post_assets_excludes_every_post_and_recurses(tmp_path):
     assert blog.post_assets(None) == []
 
 
+def test_hidden_files_are_neither_posts_nor_assets(tmp_path):
+    folder = tmp_path / '2026-02-20'
+    (folder / '.cache').mkdir(parents=True)
+    for name in ('index.md', '.#index.md', '.DS_Store', '.cache/x.png', '../._2026-01-15_x.md'):
+        (folder / name).write_text('x', encoding='utf-8')
+    assert [s.name for s, _ in blog.enumerate_posts(tmp_path)] == ['index.md']
+    assert blog.post_assets(folder) == []
+
+
 def test_blog_config_defaults():
     cfg = config.Blog({})
     assert (cfg.enabled, cfg.dir, cfg.title, cfg.id) == (True, 'blog', 'Blog', 'blog')
@@ -275,6 +311,27 @@ def test_extract_excerpt_skips_headings_fences_and_doxygen_commands():
 def test_extract_excerpt_reduces_markup_to_plain_text():
     body = 'A [link](https://example.com), some `code` and **bold** text.\n'
     assert blog.extract_excerpt(body) == 'A link, some code and bold text.'
+
+
+@pytest.mark.parametrize(
+    'body, expected',
+    [
+        (
+            '`~widget()` frees `char*`, `[](int x) { return x * 2; }`.',
+            '~widget() frees char*, [](int x) { return x * 2; }.',
+        ),
+        ('The [`foo*` type](x.html) and **`T**`**.', 'The foo* type and T**.'),
+        ('***a*** **b *c*** ~~d~~ **API**s, 3 * 4 * 5', 'a b c d APIs, 3 * 4 * 5'),
+        ('@ref a::b is\nfast.', 'a::b is fast.'),
+        (r'See \ref a::b "the class", @ref a::c() and @c x. "y"', 'See the class, a::c() and x. "y"'),
+        ('someone@c example', 'someone@c example'),
+        ('[TOC]\n\nText.', 'Text.'),
+        ('<!-- a\n\nb -->\n\nText<!-- c -->.', 'Text.'),
+        ('Write `<!-- a -->`.', 'Write <!-- a -->.'),
+    ],
+)
+def test_extract_excerpt_of_inline_markup(body, expected):
+    assert blog.extract_excerpt(body) == expected
 
 
 def test_extract_excerpt_drops_images():
@@ -333,11 +390,24 @@ def test_render_rss_is_well_formed_and_carries_no_build_timestamp():
     assert item.findtext('title') == 'A & B'
     assert item.findtext('link') == 'https://example.com/docs/blog_2026_01_15_a.html'
     assert item.findtext('description') == 'Sum <mary>'
-    # a tag: URI, so changing a post's URL does not re-deliver it to every subscriber
     assert item.findtext('guid') == 'tag:example.com,2026-01-15:blog_2026_01_15_a'
     assert 'lastBuildDate' not in feed
     # RFC 822 via email.utils, never strftime, whose names are locale-dependent
     assert item.findtext('pubDate') == 'Thu, 15 Jan 2026 00:00:00 GMT'
+
+
+@pytest.mark.parametrize(
+    'aliases, expected',
+    [
+        ([], '2026-03-05:blog_2026_03_05_new'),
+        (['blog_2026_03_02_old', 'blog_2026_03_03_newer'], '2026-03-02:blog_2026_03_02_old'),
+        (['md_blog_old'], '2026-03-05:blog_2026_03_05_new'),
+        (['md_blog_old', 'blog_2026_03_02'], '2026-03-02:blog_2026_03_02'),
+    ],
+)
+def test_the_feed_guid_of_a_renamed_post_does_not_change(aliases, expected):
+    post = {**_post('blog_2026_03_05_new', datetime.date(2026, 3, 5), 'A'), 'aliases': aliases}
+    assert f'>tag:example.com,{expected}</guid>' in blog.render_rss('https://example.com/docs', 'P', '', '', [post])
 
 
 def test_render_rss_omits_the_creator_when_no_author_is_configured():
@@ -370,3 +440,17 @@ def test_render_alias_stub_redirects_and_deindexes():
     assert 'rel="canonical"' in stub
     assert 'noindex' in stub
     assert 'A &amp; B' in stub
+
+
+def test_not_found_page_has_the_theme_of_the_site():
+    text = blog.render_not_found('a <b>', 'https://example.com/docs/', 'light', '<style>x</style>\n')
+    assert '<html lang="en" class="poxy-theme-light poxy-wide">' in text
+    assert 'href="/docs/poxy/poxy.css"' in text
+    assert text.index('<style>x</style>') < text.index('initialize_theme("light")')
+    assert 'Back to a &lt;b&gt;' in text
+
+
+def test_not_found_page_of_a_custom_theme_uses_no_poxy_assets():
+    text = blog.render_not_found('a', 'https://example.com', 'custom')
+    assert 'poxy.css' not in text and 'poxy.js' not in text
+    assert 'href="/index.html"' in text

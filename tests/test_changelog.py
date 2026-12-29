@@ -8,12 +8,10 @@ Unit tests for the repository links added to the changelog page (poxy.pipeline.d
 """
 
 import pytest
-from utils import doxygen_available, make_context
+from utils import make_context
 
 from poxy.mdfilter import SENTINEL_AT
 from poxy.pipeline.doxyfile import preprocess_temp_pages
-
-pytestmark = pytest.mark.skipif(not doxygen_available(), reason='doxygen not found on PATH')
 
 
 def process_changelog(tmp_path, text: str) -> str:

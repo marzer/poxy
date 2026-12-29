@@ -5,20 +5,15 @@
 		<title>A Tricky Body</title>
 		<briefdescription></briefdescription>
 		<detaileddescription>
-			<para>
-				<mcss:footernavigation xmlns:mcss="http://mcss.mosra.cz/doxygen/"/>
-			</para>
+			<para> <mcss:footernavigation xmlns:mcss="http://mcss.mosra.cz/doxygen/"/></para>
 			<para>The folder form, with media beside the text.</para>
-			<para>
-				<htmlonly> &lt;img class="m-image" src="blog/2026-03-02/diagram.png" alt="a blue rectangle" /&gt;</htmlonly>
-			</para>
+			<para><htmlonly> &lt;img class="m-image" src="blog/2026-03-02/diagram.png" alt="a blue rectangle" /&gt;</htmlonly></para>
 			<sect1 id="blog_2026_03_02_1pinned_anchor">
 				<title>A pre-labelled heading</title>
 				<para>A fenced block whose contents would end a C comment:</para>
 				<para><programlisting filename=".cpp"><codeline><highlight class="normal">/*<sp/>the<sp/>comment<sp/>terminator<sp/>*/</highlight></codeline><codeline><highlight class="normal">widget<sp/>w{<sp/>42<sp/>};</highlight></codeline></programlisting></para>
 				<para>An indented code block: <verbatim>#define NOT_A_HEADING 1
-</verbatim>
-				</para>
+</verbatim></para>
 				<para>
 					<table rows="2" cols="2">
 						<row>

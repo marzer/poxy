@@ -65,10 +65,11 @@ def update_bundled_install(source_root: Path):
         r'documentation/templates/python',
         r'package',
         r'pelican-theme',
-        r'plugins/m/test',
+        r'plugins/m',
         r'site',
     ):
         delete_directory(Path(paths.MCSS, folder), logger=True)
+    delete_file(Path(paths.MCSS, r'documentation/python.py'), logger=True)
 
 
 __all__ = ['update_bundled_install']

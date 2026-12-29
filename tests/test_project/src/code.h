@@ -225,6 +225,31 @@ namespace test
 		};
 	}
 
+	/// @brief A concept that refines another one.
+	/// @tparam T A type.
+	/// @tparam Size The type of the size.
+	/// @ingroup group
+	template <typename T, typename Size = std::size_t>
+	concept concept_3 = concept_1<T> // the first constraint
+					 && requires(const T& t) {
+							// the second constraint
+							typename T::type;
+							{ t.size() } noexcept -> std::convertible_to<Size>;
+						};
+
+	/// @brief A constrained template class.
+	/// @tparam T A type.
+	template <concept_1 T>
+		requires std::copyable<T>
+	class template_class_2
+	{
+	  public:
+		/// @brief A constrained function.
+		/// @param value A value.
+		void do_the_thing(const concept_3 auto& value) const
+			requires nested::concept_2<T>;
+	};
+
 	/// @brief An empty namespace.
 	/// @details More info.
 	namespace empty

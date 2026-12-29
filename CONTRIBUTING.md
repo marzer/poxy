@@ -45,8 +45,9 @@ pytest
 
 There are two kinds of test:
 
--   **Unit tests** ([tests/test_units.py]) cover the pure helper functions. They need neither Doxygen nor
-    network access, run in a fraction of a second, and are the project's primary safety net.
+-   **Unit tests** (all the other modules in [tests]) do not use the network. A few of them run Doxygen, and are
+    skipped if it is not on your `PATH`. [tests/test_docs.py] checks that every option, alias and default is in
+    the documentation.
 -   **Convergence tests** ([tests/test_snapshots.py]) build each project under `tests/test_*` and compare the
     (sanitized) HTML/XML against the canonical `expected_html` / `expected_xml` trees. These require Doxygen on
     your `PATH` and are skipped automatically if it isn't found.
@@ -169,6 +170,7 @@ poxy --update-tests   # equivalently: pytest --regenerate
 **⚠&#xFE0F; Note:** the golden is poxy's canonical version-independent output. Re-bless deliberately, and only
 using the reference Doxygen version (see [`.github/workflows/ci.yaml`]). Re-blessing on a different version bakes
 that version's quirks into the golden and masks the very normalisation gaps the convergence tests exist to catch.
+The command stops with an error if your version of Doxygen is a different one.
 
 <br /><br />
 
@@ -179,6 +181,7 @@ that version's quirks into the golden and masks the very normalisation gaps the 
 [data/css]: https://github.com/marzer/poxy/tree/main/src/poxy/css
 [ruff]: https://docs.astral.sh/ruff/
 [pyright]: https://microsoft.github.io/pyright/
-[tests/test_units.py]: https://github.com/marzer/poxy/blob/main/tests/test_units.py
+[tests]: https://github.com/marzer/poxy/tree/main/tests
+[tests/test_docs.py]: https://github.com/marzer/poxy/blob/main/tests/test_docs.py
 [tests/test_snapshots.py]: https://github.com/marzer/poxy/blob/main/tests/test_snapshots.py
 [`.github/workflows/ci.yaml`]: https://github.com/marzer/poxy/blob/main/.github/workflows/ci.yaml

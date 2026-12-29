@@ -3,9 +3,10 @@
 	<compounddef id="code_8h" kind="file" language="C++">
 		<compoundname>code.h</compoundname>
 		<sectiondef kind="define">
-			<memberdef kind="define" id="code_8h_poxyhash0" prot="public" static="no">
+			<memberdef kind="define" id="code_8h_1KEK" prot="public" static="no">
 				<name>KEK</name>
-				<initializer>1</initializer><briefdescription>
+				<initializer>1</initializer>
+				<briefdescription>
 					<para>A macro. </para>
 				</briefdescription>
 				<detaileddescription>
@@ -14,40 +15,43 @@
 				<inbodydescription></inbodydescription>
 				<location file="src/code.h" line="32" column="9" bodyfile="src/code.h" bodystart="32" bodyend="32"/>
 			</memberdef>
-			<memberdef kind="define" id="group__group_1gpoxyhash1" prot="public" static="no">
+			<memberdef kind="define" id="group__group_1KEK_IN_GROUP" prot="public" static="no">
 				<name>KEK_IN_GROUP</name>
-				<initializer>1</initializer><briefdescription>
+				<initializer>1</initializer>
+				<briefdescription>
 					<para>A macro inside a group. </para>
 				</briefdescription>
 				<detaileddescription>
-					<para>More info. See also <ref refid="code_8h_poxyhash0" kindref="member">KEK</ref>. </para>
+					<para>More info. See also <ref refid="code_8h_1KEK" kindref="member">KEK</ref>. </para>
 				</detaileddescription>
 				<inbodydescription></inbodydescription>
 				<location file="src/code.h" line="42" column="9" bodyfile="src/code.h" bodystart="42" bodyend="42"/>
 			</memberdef>
 		</sectiondef>
 		<sectiondef kind="enum">
-			<memberdef kind="enum" id="namespacetest_poxyhash2" prot="public" static="no" strong="yes">
+			<memberdef kind="enum" id="namespacetest_1scoped_enum" prot="public" static="no" strong="yes">
 				<type>unsigned</type>
 				<name>scoped_enum</name>
 				<qualifiedname>test::scoped_enum</qualifiedname>
-				<enumvalue id="namespacetest_poxyhash3" prot="public">
+				<enumvalue id="namespacetest_1scoped_enum-val_0" prot="public">
 					<name>val_0</name>
 					<briefdescription>
 						<para>Value zero. </para>
 					</briefdescription>
 					<detaileddescription></detaileddescription>
 				</enumvalue>
-				<enumvalue id="namespacetest_poxyhash4" prot="public">
+				<enumvalue id="namespacetest_1scoped_enum-val-1" prot="public">
 					<name>val_1</name>
-					<initializer>= 1</initializer><briefdescription>
+					<initializer>= 1</initializer>
+					<briefdescription>
 						<para>Value one. </para>
 					</briefdescription>
 					<detaileddescription></detaileddescription>
 				</enumvalue>
-				<enumvalue id="namespacetest_poxyhash5" prot="public">
+				<enumvalue id="namespacetest_1scoped_enum-val_2" prot="public">
 					<name>val_2</name>
-					<initializer>= 2</initializer><briefdescription>
+					<initializer>= 2</initializer>
+					<briefdescription>
 						<para>Value two. </para>
 					</briefdescription>
 					<detaileddescription></detaileddescription>
@@ -59,29 +63,31 @@
 					<para>More info. </para>
 				</detaileddescription>
 				<inbodydescription></inbodydescription>
-				<location file="src/code.h" line="247" column="1" bodyfile="src/code.h" bodystart="248" bodyend="254"/>
+				<location file="src/code.h" line="272" column="1" bodyfile="src/code.h" bodystart="273" bodyend="279"/>
 			</memberdef>
-			<memberdef kind="enum" id="namespacetest_poxyhash6" prot="public" static="no" strong="no">
+			<memberdef kind="enum" id="namespacetest_1unscoped_enum" prot="public" static="no" strong="no">
 				<type/>
 				<name>unscoped_enum</name>
 				<qualifiedname>test::unscoped_enum</qualifiedname>
-				<enumvalue id="namespacetest_poxyhash7" prot="public">
+				<enumvalue id="namespacetest_1unscoped_enum-LEGACY_ENUM_VAL_0" prot="public">
 					<name>LEGACY_ENUM_VAL_0</name>
 					<briefdescription>
 						<para>Value zero. </para>
 					</briefdescription>
 					<detaileddescription></detaileddescription>
 				</enumvalue>
-				<enumvalue id="namespacetest_poxyhash8" prot="public">
+				<enumvalue id="namespacetest_1unscoped_enum-LEGACY_ENUM_VAL-1" prot="public">
 					<name>LEGACY_ENUM_VAL_1</name>
-					<initializer>= 1</initializer><briefdescription>
+					<initializer>= 1</initializer>
+					<briefdescription>
 						<para>Value one. </para>
 					</briefdescription>
 					<detaileddescription></detaileddescription>
 				</enumvalue>
-				<enumvalue id="namespacetest_poxyhash9" prot="public">
+				<enumvalue id="namespacetest_1unscoped_enum-LEGACY_ENUM_VAL_2" prot="public">
 					<name>LEGACY_ENUM_VAL_2</name>
-					<initializer>= 2</initializer><briefdescription>
+					<initializer>= 2</initializer>
+					<briefdescription>
 						<para>Value two. </para>
 					</briefdescription>
 					<detaileddescription></detaileddescription>
@@ -93,11 +99,11 @@
 					<para>More info. </para>
 				</detaileddescription>
 				<inbodydescription></inbodydescription>
-				<location file="src/code.h" line="236" column="1" bodyfile="src/code.h" bodystart="237" bodyend="243"/>
+				<location file="src/code.h" line="261" column="1" bodyfile="src/code.h" bodystart="262" bodyend="268"/>
 			</memberdef>
 		</sectiondef>
 		<sectiondef kind="typedef">
-			<memberdef kind="typedef" id="namespacetest_poxyhash10" prot="public" static="no">
+			<memberdef kind="typedef" id="namespacetest_1a_shit_typedef" prot="public" static="no">
 				<type>int</type>
 				<definition>typedef int test::a_shit_typedef</definition>
 				<argsstring/>
@@ -110,9 +116,9 @@
 					<para>More info. </para>
 				</detaileddescription>
 				<inbodydescription></inbodydescription>
-				<location file="src/code.h" line="279" column="13" bodyfile="src/code.h" bodystart="279" bodyend="279"/>
+				<location file="src/code.h" line="304" column="13" bodyfile="src/code.h" bodystart="304" bodyend="304"/>
 			</memberdef>
-			<memberdef kind="typedef" id="namespacetest_poxyhash11" prot="public" static="no">
+			<memberdef kind="typedef" id="namespacetest_1a_typedef" prot="public" static="no">
 				<type>int</type>
 				<definition>using test::a_typedef = int</definition>
 				<argsstring/>
@@ -125,9 +131,9 @@
 					<para>More info. </para>
 				</detaileddescription>
 				<inbodydescription></inbodydescription>
-				<location file="src/code.h" line="283" column="1" bodyfile="src/code.h" bodystart="283" bodyend="283"/>
+				<location file="src/code.h" line="308" column="1" bodyfile="src/code.h" bodystart="308" bodyend="308"/>
 			</memberdef>
-			<memberdef kind="typedef" id="namespacetest_poxyhash12" prot="public" static="no">
+			<memberdef kind="typedef" id="namespacetest_1a_typedef_template" prot="public" static="no">
 				<templateparamlist>
 					<param>
 						<type>typename T</type>
@@ -145,17 +151,18 @@
 					<para>More info. </para>
 				</detaileddescription>
 				<inbodydescription></inbodydescription>
-				<location file="src/code.h" line="288" column="1" bodyfile="src/code.h" bodystart="288" bodyend="288"/>
+				<location file="src/code.h" line="313" column="1" bodyfile="src/code.h" bodystart="313" bodyend="313"/>
 			</memberdef>
 		</sectiondef>
 		<sectiondef kind="var">
-			<memberdef kind="variable" id="namespacetest_poxyhash13" prot="public" static="no" constexpr="yes" mutable="no">
+			<memberdef kind="variable" id="namespacetest_1inline_variable" prot="public" static="no" constexpr="yes" mutable="no">
 				<type>bool</type>
 				<definition>bool test::inline_variable</definition>
 				<argsstring/>
 				<name>inline_variable</name>
 				<qualifiedname>test::inline_variable</qualifiedname>
-				<initializer>= false</initializer><briefdescription>
+				<initializer>= false</initializer>
+				<briefdescription>
 					<para>An inline variable. </para>
 				</briefdescription>
 				<detaileddescription>
@@ -166,7 +173,7 @@
 			</memberdef>
 		</sectiondef>
 		<sectiondef kind="func">
-			<memberdef kind="function" id="namespacetest_poxyhash14" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
+			<memberdef kind="function" id="namespacetest_1a_friend_function" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
 				<type>void</type>
 				<definition>void test::a_friend_function</definition>
 				<argsstring>()</argsstring>
@@ -181,7 +188,7 @@
 				<inbodydescription></inbodydescription>
 				<location file="src/code.h" line="94" column="6" declfile="src/code.h" declline="94" declcolumn="6"/>
 			</memberdef>
-			<memberdef kind="function" id="namespacetest_poxyhash15" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
+			<memberdef kind="function" id="namespacetest_1a_function_with_a_deduced_return_type" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
 				<type>poxydeducedautoreturntype</type>
 				<definition>auto test::a_function_with_a_deduced_return_type</definition>
 				<argsstring>()</argsstring>
@@ -194,9 +201,9 @@
 					<para>We shouldn't see a redundant "-&gt; auto" in the output. </para>
 				</detaileddescription>
 				<inbodydescription></inbodydescription>
-				<location file="src/code.h" line="292" column="6" bodyfile="src/code.h" bodystart="292" bodyend="295"/>
+				<location file="src/code.h" line="317" column="6" bodyfile="src/code.h" bodystart="317" bodyend="320"/>
 			</memberdef>
-			<memberdef kind="function" id="namespacetest_poxyhash16" prot="public" static="no" constexpr="yes" const="no" explicit="no" inline="no" noexcept="yes" virt="non-virtual">
+			<memberdef kind="function" id="namespacetest_1do_the_other_thing" prot="public" static="no" constexpr="yes" const="no" explicit="no" inline="no" noexcept="yes" virt="non-virtual">
 				<templateparamlist>
 					<param>
 						<type>typename T</type>
@@ -252,12 +259,10 @@
 					</para>
 				</detaileddescription>
 				<inbodydescription></inbodydescription>
-				<location file="src/code.h" line="268" column="13" bodyfile="src/code.h" bodystart="268" bodyend="271"/>
+				<location file="src/code.h" line="293" column="13" bodyfile="src/code.h" bodystart="293" bodyend="296"/>
 			</memberdef>
-			<memberdef kind="function" id="namespacetest_poxyhash17" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
-				<type>
-					<ref refid="cpp/types/integer" kindref="compound" external="cppreference-doxygen-web.tag.xml">std::uint8_t</ref>
-				</type>
+			<memberdef kind="function" id="namespacetest_1do_the_thing" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
+				<type><ref refid="cpp/types/integer" kindref="compound" external="cppreference-doxygen-web.tag.xml">std::uint8_t</ref></type>
 				<definition>std::uint8_t test::do_the_thing</definition>
 				<argsstring>()</argsstring>
 				<name>do_the_thing</name>
@@ -267,14 +272,14 @@
 				</briefdescription>
 				<detaileddescription>
 					<para>More info. <simplesect kind="remark">
-							<para>See <ref refid="code_8h_poxyhash0" kindref="member">KEK</ref> for the 1.14 regression where this fails to resolve even from file scope. </para>
+							<para>See <ref refid="code_8h_1KEK" kindref="member">KEK</ref> for the 1.14 regression where this fails to resolve even from file scope. </para>
 						</simplesect>
 					</para>
 				</detaileddescription>
 				<inbodydescription></inbodydescription>
-				<location file="src/code.h" line="259" column="14" declfile="src/code.h" declline="259" declcolumn="14"/>
+				<location file="src/code.h" line="284" column="14" declfile="src/code.h" declline="284" declcolumn="14"/>
 			</memberdef>
-			<memberdef kind="function" id="namespacetest_poxyhash18" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
+			<memberdef kind="function" id="namespacetest_1do_the_thing_automatically" prot="public" static="no" const="no" explicit="no" inline="no" virt="non-virtual">
 				<type>int</type>
 				<definition>int test::do_the_thing_automatically</definition>
 				<argsstring>()</argsstring>
@@ -287,7 +292,7 @@
 					<para>More info. </para>
 				</detaileddescription>
 				<inbodydescription></inbodydescription>
-				<location file="src/code.h" line="275" column="6" declfile="src/code.h" declline="275" declcolumn="6"/>
+				<location file="src/code.h" line="300" column="6" declfile="src/code.h" declline="300" declcolumn="6"/>
 			</memberdef>
 		</sectiondef>
 		<briefdescription>
@@ -369,11 +374,13 @@
 		<innernamespace refid="namespacetest">test</innernamespace>
 		<innerclass refid="classtest_1_1class__1" prot="public">test::class_1</innerclass>
 		<innerconcept refid="concepttest_1_1concept__1" prot="public">test::concept_1</innerconcept>
+		<innerconcept refid="concepttest_1_1concept__3" prot="public">test::concept_3</innerconcept>
 		<innernamespace refid="namespacetest_1_1empty">test::empty</innernamespace>
 		<innernamespace refid="namespacetest_1_1nested">test::nested</innernamespace>
 		<innerconcept refid="concepttest_1_1nested_1_1concept__2" prot="public">test::nested::concept_2</innerconcept>
 		<innerclass refid="structtest_1_1struct__1" prot="public">test::struct_1</innerclass>
 		<innerclass refid="structtest_1_1struct__1_1_1nested__struct" prot="public">test::struct_1::nested_struct</innerclass>
 		<innerclass refid="classtest_1_1template__class__1" prot="public">test::template_class_1</innerclass>
+		<innerclass refid="classtest_1_1template__class__2" prot="public">test::template_class_2</innerclass>
 	</compounddef>
 </doxygen>

@@ -18,15 +18,7 @@ import tempfile
 from . import blog, doxygen
 from .pipeline.doxyfile import preprocess_doxyfile, preprocess_tagfiles, preprocess_temp_pages
 from .pipeline.html import postprocess_html, preprocess_mcss_config
-from .pipeline.xml import (
-    clean_xml,
-    compile_regexes,
-    parse_xml,
-    preprocess_xml,
-    preprocess_xml_v2,
-    read_index_define_names,
-    resolve_define_refs,
-)
+from .pipeline.xml import clean_xml, compile_regexes, parse_xml, preprocess_xml, read_index_define_names
 from .project import Context
 from .utils import *
 from .version import *
@@ -42,12 +34,7 @@ def copy_tree(src, dest):
 
 
 def make_temp_file():
-    return tempfile.SpooledTemporaryFile(mode='w+', newline='\n', encoding='utf-8')
-
-
-# =======================================================================================================================
-# PRE/POST PROCESSORS
-# =======================================================================================================================
+    return tempfile.SpooledTemporaryFile(mode='w+', newline='\n', encoding='utf-8', errors='replace')
 
 
 def read_output_streams(stdout, stderr):
@@ -56,26 +43,48 @@ def read_output_streams(stdout, stderr):
     return {r'stdout': stdout.read().strip(), r'stderr': stderr.read().strip()}
 
 
-def dump_output_streams(context, outputs, source=''):
-    if source:
-        source = rf'{source} '
-    if outputs[r'stdout']:
-        context.info(rf'{source}stdout:')
-        context.info(outputs[r'stdout'], indent=r'    ')
-    if outputs[r'stderr']:
-        context.info(rf'{source}stderr:')
-        context.info(outputs[r'stderr'], indent=r'    ')
+def dump_output_streams(context, outputs, source):
+    for stream, text in outputs.items():
+        if text:
+            context.info(rf'{source} {stream}:')
+            context.info(text, indent=r'    ')
+
+
+def run_program(context: Context, name: str, args, **kwargs) -> dict:
+    """Runs a program and returns the output of it. Logs the output if the program fails, or if poxy is verbose."""
+    # with pipes, subprocess.run() also waits for the child processes that outlive the timeout
+    with make_temp_file() as stdout, make_temp_file() as stderr:
+        try:
+            subprocess.run(args, check=True, stdout=stdout, stderr=stderr, **kwargs)
+        except Exception as err:
+            context.info(rf'{name} failed!')
+            outputs = read_output_streams(stdout, stderr)
+            dump_output_streams(context, outputs, source=name)
+            if isinstance(err, subprocess.CalledProcessError):
+                err.stderr = outputs[r'stderr']
+            raise
+        outputs = read_output_streams(stdout, stderr)
+    if context.is_verbose():
+        dump_output_streams(context, outputs, source=name)
+    return outputs
+
+
+# =======================================================================================================================
+# PRE/POST PROCESSORS
+# =======================================================================================================================
 
 
 _warnings_regexes = (
     # doxygen
-    re.compile(r'^(?P<file>.+?):(?P<line>[0-9]+): warning:\s*(?P<text>.+?)\s*$', re.I),
+    re.compile(r'^(?P<location>.+?:[0-9]+): (?:warning|error):\s*(?P<text>.+?)\s*$', re.I),
     # m.css
-    re.compile(r'^WARNING:root:(?P<file>.+[.]xml):\s*(?P<text>.+?)\s*$', re.I),
-    re.compile(r'^WARNING:root:\s*(?P<text>.+?)\s*$', re.I),
+    re.compile(r'^(?:WARNING|ERROR|CRITICAL):root:(?P<location>.+[.]xml):\s*(?P<text>.+?)\s*$', re.I),
+    re.compile(r'^(?:WARNING|ERROR|CRITICAL):root:\s*(?P<text>.+?)\s*$', re.I),
     # catch-all
     re.compile(r'^(?:Warning|Error):\s*(?P<text>.+?)\s*$', re.I),
 )
+# doxygen lists the undocumented parameters, or the candidates for an overload, on the lines after the warning
+_warnings_continuation = re.compile(r'\s+\S.*|Possible candidates:\s*')
 _warnings_trim_suffixes = (r'Skipping it...',)
 _warnings_substitutions = ((r'does not exist or is not a file', r'did not exist or was not a file'),)
 _warnings_ignored = (r'inline code has multiple lines, fallback to a code block', r'libgs not found')
@@ -88,42 +97,37 @@ _unresolvable_define_ref = re.compile(
 )
 
 
-def extract_warnings(outputs):
-    if not outputs:
-        return []
+def parse_warning(line: str) -> typing.Optional[str]:
+    """Returns the warning on a line of output, '' if poxy ignores it, or None if the line is something else."""
+    m = next(filter(None, (regex.fullmatch(line) for regex in _warnings_regexes)), None)
+    if m is None:
+        return None
+    text = m[r'text']
+    for suffix in _warnings_trim_suffixes:
+        if text.endswith(suffix):
+            text = text[: -len(suffix)].strip()
+            break
+    for old, new in _warnings_substitutions:
+        text = text.replace(old, new)
+    if not text or text in _warnings_ignored:
+        return ''
+    location = m.groupdict().get(r'location')
+    return rf'{location}: {text}' if location else text
 
-    global _warnings_regexes
-    global _warnings_ignored
-    global _warnings_trim_suffixes
-    global _warnings_substitutions
 
+def extract_warnings(outputs: dict) -> list:
     warnings = []
-    for k, v in outputs.items():
-        if not v:
-            continue
-        output = v.split('\n')
-        for o in output:
-            for regex in _warnings_regexes:
-                m = regex.fullmatch(o)
-                if m:
-                    text = m[r'text'].strip()
-                    for suffix in _warnings_trim_suffixes:
-                        if text.endswith(suffix):
-                            text = text[: -len(suffix)].strip()
-                            break
-                    for old, new in _warnings_substitutions:
-                        text = text.replace(old, new)
-                    if not text or text in _warnings_ignored:
-                        break
-                    groups = m.groupdict()
-                    if r'file' in groups:
-                        if r'line' in groups:
-                            warnings.append(rf"{m[r'file']}:{m[r'line']}: {text}")
-                        else:
-                            warnings.append(rf"{m[r'file']}: {text}")
-                    else:
-                        warnings.append(text)
-                    break
+    for output in outputs.values():
+        is_in_warning = False
+        for line in output.split('\n'):
+            warning = parse_warning(line)
+            if warning:
+                warnings.append(warning)
+                is_in_warning = True
+            elif is_in_warning and _warnings_continuation.fullmatch(line):
+                warnings[-1] += f'\n{line.rstrip()}'
+            elif line.strip():
+                is_in_warning = False
     return warnings
 
 
@@ -159,34 +163,17 @@ def diagnose_mcss_failure(stderr: str) -> typing.Optional[str]:
 def run_doxygen(context: Context):
     assert context is not None
     assert isinstance(context, Context)
-    with make_temp_file() as stdout, make_temp_file() as stderr:
-        try:
-            subprocess.run(
-                [str(doxygen.path()), str(context.doxyfile_path)],
-                check=True,
-                stdout=stdout,
-                stderr=stderr,
-                cwd=context.input_dir,
-            )
-        except:
-            context.info(r'Doxygen failed!')
-            dump_output_streams(context, read_output_streams(stdout, stderr), source=r'Doxygen')
-            raise
-        if context.is_verbose() or context.warnings.enabled:
-            outputs = read_output_streams(stdout, stderr)
-            if context.is_verbose():
-                dump_output_streams(context, outputs, source=r'Doxygen')
-            if context.warnings.enabled:
-                warnings = extract_warnings(outputs)
-                defines = read_index_define_names(context.temp_xml_dir) if warnings else set()
-                for w in warnings:
-                    m = _unresolvable_define_link.search(w)
-                    if m and m[1] in defines:
-                        continue
-                    m = _unresolvable_define_ref.search(w)
-                    if m and m[1] in defines:
-                        w += rf" (hint: write '#{m[1]}' instead - poxy resolves explicit-link references to documented #defines)"
-                    context.warning(w)
+    outputs = run_program(context, r'Doxygen', [str(doxygen.path()), str(context.doxyfile_path)], cwd=context.input_dir)
+    warnings = extract_warnings(outputs) if context.warnings.enabled else []
+    defines = read_index_define_names(context.temp_xml_dir) if warnings else set()
+    for w in warnings:
+        m = _unresolvable_define_link.search(w)
+        if m and m[1] in defines:
+            continue
+        m = _unresolvable_define_ref.search(w)
+        if m and m[1] in defines:
+            w += rf" (hint: write '#{m[1]}' instead - poxy resolves explicit-link references to documented #defines)"
+        context.warning(w)
 
     # remove the local paths from the tagfile since they're meaningless (and a privacy breach)
     if context.generate_tagfile and context.tagfile_path:
@@ -197,80 +184,46 @@ def run_doxygen(context: Context):
         write_text(context.tagfile_path, text, logger=context.verbose_logger)
 
 
+def find_libgs() -> typing.Optional[Path]:
+    """Finds the newest ghostscript library. Old versions of dvisvgm do not find ghostscript 10 themselves."""
+    for lib_dir in (r'/usr/local/lib', r'/usr/lib'):
+        libs = Path(lib_dir, rf'{platform.machine()}-linux-gnu').glob(r'libgs.so.[1-9][0-9]*')
+        libs = [lib for lib in libs if lib.is_file()]
+        if libs:
+            return max(libs, key=lambda lib: [int(n) for n in re.findall(r'[0-9]+', lib.name)]).resolve()
+    return None
+
+
 def run_mcss(context: Context):
     assert context is not None
     assert isinstance(context, Context)
 
+    env = {**os.environ, r'PYTHONUTF8': r'1'}
     if platform.system().lower() == 'linux':
         if not shutil.which(r'dvisvgm'):
             context.warning(
                 r'could not find dvisvgm, or it was not executable; '
                 r'm.css may fail with an error about libgs.so (hint: install dvisvgm with APT or similar)'
             )
+        libgs = find_libgs()
+        if libgs:
+            env.setdefault(r'LIBGS', str(libgs))
 
-    with make_temp_file() as stdout, make_temp_file() as stderr:
-        doxy_args = [str(context.mcss_conf_path), r'--no-doxygen', r'--sort-globbed-files']
-        if context.is_verbose():
-            doxy_args.append(r'--debug')
-        try:
-            env = {k: v for k, v in os.environ.items()}
-
-            if 'LIBGS' not in env and platform.system().lower() == 'linux':
-                libgs_set = False
-
-                def try_set_libgs(p: typing.Union[Path, str]) -> bool:
-                    nonlocal libgs_set
-                    nonlocal env
-                    if libgs_set:
-                        return True
-                    p = coerce_path(p)
-                    if not p:
-                        return False
-                    p = p.resolve()
-                    if not p.is_file():
-                        return False
-                    env['LIBGS'] = str(p)
-                    libgs_set = True
-                    return True
-
-                machine = platform.machine()
-                if machine:
-                    for prefix in ('/local/', '/'):
-                        for i in range(20, 9, -1):
-                            for j in range(20, -1, -1):
-                                if try_set_libgs(rf"/usr{prefix}lib/{machine}-linux-gnu/libgs.so.{i}.{j:02}"):
-                                    break
-                            if libgs_set or try_set_libgs(rf"/usr{prefix}lib/{machine}-linux-gnu/libgs.so.{i}"):
-                                break
-                        if libgs_set:
-                            break
-
-            # the interpreter running poxy is the one that has the dependencies of m.css
-            subprocess.run(
-                [sys.executable, str(Path(paths.MCSS, r'documentation/doxygen.py')), *doxy_args],
-                check=True,
-                stdout=stdout,
-                stderr=stderr,
-                cwd=context.input_dir,
-                env=env,
-            )
-
-        except:
-            context.info(r'm.css failed!')
-            outputs = read_output_streams(stdout, stderr)
-            dump_output_streams(context, outputs, source=r'm.css')
-            diagnosis = diagnose_mcss_failure(outputs[r'stderr'])
-            if diagnosis:
-                raise Error(diagnosis) from None
-            raise
-        if context.is_verbose() or context.warnings.enabled:
-            outputs = read_output_streams(stdout, stderr)
-            if context.is_verbose():
-                dump_output_streams(context, outputs, source=r'm.css')
-            if context.warnings.enabled:
-                warnings = extract_warnings(outputs)
-                for w in warnings:
-                    context.warning(w)
+    # the interpreter running poxy is the one that has the dependencies of m.css
+    args = [sys.executable, str(Path(paths.MCSS, r'documentation/doxygen.py')), str(context.mcss_conf_path)]
+    args += [r'--no-doxygen', r'--sort-globbed-files']
+    if context.is_verbose():
+        args.append(r'--debug')
+    try:
+        outputs = run_program(context, r'm.css', args, cwd=context.input_dir, env=env)
+    except subprocess.CalledProcessError as err:
+        diagnosis = diagnose_mcss_failure(err.stderr)
+        if diagnosis:
+            raise Error(diagnosis) from None
+        raise
+    if context.warnings.enabled:
+        for w in extract_warnings(outputs):
+            context.warning(w)
 
 
 def run_post_build_commands(context: Context):
@@ -278,7 +231,7 @@ def run_post_build_commands(context: Context):
     assert isinstance(context, Context)
 
     # paths go to commands as env vars, never interpolated, so spaces/metacharacters can't break out
-    env = {k: v for k, v in os.environ.items()}
+    env = dict(os.environ)
     env[r'POXY_OUTPUT_DIR'] = str(context.output_dir)
     env[r'POXY_CONFIG_DIR'] = str(context.input_dir)
     env[r'POXY_CONFIG_PATH'] = str(context.config_path)
@@ -299,28 +252,22 @@ def run_post_build_commands(context: Context):
         else:
             args = shlex.split(cmd[r'raw'], posix=True)
         context.info(rf'Running post-build command: {label}')
-        with make_temp_file() as stdout, make_temp_file() as stderr:
-            try:
-                subprocess.run(
-                    args,
-                    check=True,
-                    shell=cmd[r'shell'],
-                    stdout=stdout,
-                    stderr=stderr,
-                    cwd=str(cwd),
-                    env=env,
-                    timeout=cmd[r'timeout'],
-                )
-            except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as ex:
-                dump_output_streams(context, read_output_streams(stdout, stderr), source=rf'post-build [{label}]')
-                msg = rf"post-build command failed ('{label}'): {ex}"
-                # allow_failure downgrades to a warning; fatal defaults True so --werror still escalates
-                if cmd[r'allow_failure']:
-                    context.warning(msg)
-                    continue
+        try:
+            run_program(
+                context,
+                rf'post-build [{label}]',
+                args,
+                shell=cmd[r'shell'],
+                cwd=str(cwd),
+                env=env,
+                timeout=cmd[r'timeout'],
+            )
+        except (subprocess.SubprocessError, OSError) as ex:
+            msg = rf"post-build command failed ('{label}'): {ex}"
+            # allow_failure downgrades to a warning; fatal defaults True so --werror still escalates
+            if not cmd[r'allow_failure']:
                 raise Error(msg) from None
-            if context.is_verbose():
-                dump_output_streams(context, read_output_streams(stdout, stderr), source=rf'post-build [{label}]')
+            context.warning(msg)
 
 
 def write_blog_alias_stubs(context: Context):
@@ -372,7 +319,10 @@ def write_site_artefacts(context: Context):
 
         not_found = Path(context.html_dir, r'404.html')
         if not not_found.exists():
-            write_text(not_found, blog.render_not_found(context.name or r'the documentation', context.site_url))
+            text = blog.render_not_found(
+                context.name or r'the documentation', context.site_url, context.theme, context.accent_style
+            )
+            write_text(not_found, text)
 
 
 def run(
@@ -397,7 +347,6 @@ def run(
     keep_original_xml: bool = False,
     worker: bool = False,
     post_build_only: bool = False,
-    **kwargs,
 ):
     timer = lambda desc: ScopeTimer(desc, print_start=True, print_end=context.verbose_logger)
 
@@ -420,8 +369,6 @@ def run(
         versions_in_navbar=versions_in_navbar,
         drafts=drafts,
         no_site_artefacts=no_site_artefacts,
-        reset_output=not post_build_only,
-        **kwargs,
     ) as context:
         # post-build-only: run the commands against existing output, no generation (see --git-tags)
         if post_build_only:
@@ -432,6 +379,7 @@ def run(
 
         # fail fast on doxygen versions poxy can't normalise correctly (warns on untested-new ones)
         doxygen.check_supported(context)
+        context.delete_previous_output()
 
         # resolve (download + validate) remote tagfiles first, so invalid ones are pruned before the
         # Doxyfile's TAGFILES is written
@@ -451,13 +399,8 @@ def run(
                 copy_tree(context.temp_xml_dir, context.temp_original_xml_dir)
                 clean_xml(context, dir=context.temp_original_xml_dir)
         with timer(r'Post-processing XML files'):
-            if context.xml_v2:
-                preprocess_xml_v2(context)
-            else:
-                preprocess_xml(context)
-            resolve_define_refs(context)
+            preprocess_xml(context)
             parse_xml(context)
-            clean_xml(context)
 
         with timer(r'Compiling regexes'):
             compile_regexes(context)

@@ -23,7 +23,7 @@ def update_database_file():
 
     # convert into our internal Emoji tuple
     emoji = dict()
-    RX_GITHUB_EMOJI_URI = re.compile(r".+unicode/([0-9a-f]+(?:-[0-9a-f]+)?)[.]png.*", re.I)
+    RX_GITHUB_EMOJI_URI = re.compile(r".+unicode/([0-9a-f]+(?:-[0-9a-f]+)*)[.]png.*", re.I)
     for key, uri in raw_emoji.items():
         m = RX_GITHUB_EMOJI_URI.fullmatch(uri)
         if m:
@@ -37,6 +37,10 @@ def update_database_file():
     write_text(path, json.dumps(emoji, sort_keys=True, indent=4), logger=True)
 
 
+# keycaps and flags are sequences without a joiner
+_NOT_JOINED = re.compile('[\u20e3\U0001f1e6-\U0001f1ff\U000e0020-\U000e007f]')
+
+
 class Emoji:
     def __init__(self, key: str, codepoints: Union[int, Collection[int]], uri: str):
         self.key = str(key)
@@ -44,10 +48,13 @@ class Emoji:
         self.uri = str(uri)
 
     def __str__(self) -> str:
-        s = ''
-        for cp in self.codepoints:
-            s += rf'&#x{cp:X};'
-        return rf'{s}&#xFE0F;'
+        # the file names on github do not contain the joiners
+        joiner = '' if _NOT_JOINED.search(''.join(map(chr, self.codepoints))) else r'&#x200D;'
+        codepoints = [rf'&#x{cp:X};' for cp in self.codepoints]
+        # a keycap goes after the variation selector
+        is_keycap = self.codepoints[-1] == 0x20E3
+        codepoints[-2 if is_keycap else -1] += r'&#xFE0F;'
+        return joiner.join(codepoints)
 
 
 class Database:

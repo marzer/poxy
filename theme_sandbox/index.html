@@ -1,12 +1,22 @@
 <!DOCTYPE html>
-<html lang="en"><head>
+<html class="poxy-theme-dark" lang="en"><head>
   <meta charset="utf-8"/>
   <title></title>
   <link href="favicon-dark.png" rel="icon" type="image/png"/>
   <meta content="width=device-width, initial-scale=1.0" name="viewport"/>
-  <meta content="#22272e" name="theme-color"/>
+  <meta content="#2f363e" name="theme-color"/>
   <link href="../src/poxy/css/poxy.css" referrerpolicy="no-referrer" rel="stylesheet"/>
   <script src="../src/poxy/js/poxy.js"></script>
+  <script defer src="../src/poxy/js/poxy-page.js"></script>
+  <script>
+    const poxy_navigation = [
+      ['Pages', '#', [['', 'This page', 'index.html', []], ['', 'Guides', '#1', [['', 'A guide', '#2', []]]]]],
+      ['API', '#', [['namespace', 'abc', '#3', [
+        ['namespace', 'nested', '#4', []], ['class', 'a_class', '#5', []], ['struct', 'a_struct', '#6', []],
+        ['union', 'a_union', '#7', []], ['concept', 'a_concept', '#8', []]
+      ]]]]
+    ];
+  </script>
   <script>initialize_theme("dark");</script>
   <meta content="telephone=no" name="format-detection"/>
   <meta content="Poxy v0.8.0" name="generator"/>
@@ -70,6 +80,7 @@
     </div>
   </div>
 </nav></header>
+<nav aria-label="Site" hidden="" id="poxy-sidebar"></nav><script>install_sidebar();</script>
 <!-- m.css test content starts here -->
 <main>
 <article>
@@ -2260,7 +2271,6 @@ et aliquam ex condimentum. </p></section>
   </div>
 </div>
 <script src="search-v2.js"></script>
-<script async="async" src="searchdata-v2.js"></script>
 <footer><nav>
   <div class="m-container">
     <div class="m-row">

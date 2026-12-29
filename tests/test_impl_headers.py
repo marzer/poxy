@@ -5,21 +5,29 @@
 # SPDX-License-Identifier: MIT
 """
 Unit tests for the implementation-header feature (poxy.pipeline.impl_headers):
-  - relink_implementation_header_refs: the fix for #defines / file-scoped members and inter-document
+  - relink_implementation_headers: the fix for #defines / file-scoped members and inter-document
     references losing their links once an impl header is merged into its public header and deleted.
   - resolve_implementation_headers: matching configured header/impl paths to doxygen's real compound ids
     by <location>, robust to directory layout (the hardening over guessing mangle(basename(path))).
 """
 
+import typing
+from pathlib import Path
+from types import SimpleNamespace
+
 import pytest
 from lxml import etree
 
+from poxy.pipeline.documents import Document
 from poxy.pipeline.impl_headers import (
     ImplementationHeader,
     PublicHeader,
+    extract_implementation_nodes,
+    find_implementation_headers,
     fold_implementation_header_index_entries,
     fold_implementation_headers_in_tagfile,
-    relink_implementation_header_refs,
+    merge_implementation_nodes,
+    relink_implementation_headers,
     resolve_implementation_headers,
 )
 from poxy.pipeline.xml import normalize_tagfile
@@ -27,14 +35,25 @@ from poxy.utils import Error
 from poxy.xml_utils import require
 
 
+def stub_context(**attributes) -> typing.Any:
+    warnings = []
+    ignore = lambda *args: None
+    return SimpleNamespace(
+        warnings=warnings, warning=warnings.append, verbose=ignore, verbose_value=ignore, **attributes
+    )
+
+
 def relink(text):
     # impl header 'detail/a.hpp' (compound id 'a_8hpp') merged into 'foo.hpp' (compound id 'foo_8hpp')
-    return relink_implementation_header_refs(text, 'a_8hpp', 'foo_8hpp', 'detail/a.hpp', 'foo.hpp')
+    doc = Document(Path('x.xml'), etree.fromstring(text))
+    headers = [PublicHeader('foo.hpp', 'foo_8hpp', [ImplementationHeader('detail/a.hpp', 'a_8hpp')])]
+    relink_implementation_headers(stub_context(), {'x': doc}, headers)
+    return etree.tostring(doc.root, encoding='unicode')
 
 
 def test_rewrites_file_scoped_member_id():
     # a #define's memberdef id is prefixed with the impl-file compound id
-    assert relink('<memberdef id="a_8hpp_1ae680">') == '<memberdef id="foo_8hpp_1ae680">'
+    assert relink('<memberdef id="a_8hpp_1ae680"/>') == '<memberdef id="foo_8hpp_1ae680"/>'
 
 
 def test_rewrites_refs_to_file_scoped_members():
@@ -42,7 +61,7 @@ def test_rewrites_refs_to_file_scoped_members():
 
 
 def test_rewrites_compoundref_to_the_file_compound():
-    assert relink('<ref refid="x" compoundref="a_8hpp">') == '<ref refid="x" compoundref="foo_8hpp">'
+    assert relink('<ref refid="x" compoundref="a_8hpp"/>') == '<ref refid="x" compoundref="foo_8hpp"/>'
 
 
 def test_rewrites_bare_file_refid():
@@ -93,7 +112,7 @@ def test_fold_index_entries_collapses_to_single_public_compound():
         '<member refid="b_8hpp_1af1" kind="function"><name>make_gadget</name></member></compound>'
         '</doxygenindex>'
     )
-    assert fold_implementation_header_index_entries(index, {'a_8hpp': 'foo_8hpp', 'b_8hpp': 'foo_8hpp'}) is True
+    fold_implementation_header_index_entries(index, {'a_8hpp': 'foo_8hpp', 'b_8hpp': 'foo_8hpp'})
     files = index.findall('compound')
     # exactly one file compound remains: the public header
     assert [c.get('refid') for c in files] == ['foo_8hpp']
@@ -115,7 +134,7 @@ def test_fold_tagfile_collapses_impl_compounds_and_remaps_pages():
         '</tagfile>'
     )
     headers = [PublicHeader('foo.hpp', 'foo_8hpp', [ImplementationHeader('detail/a.hpp', 'a_8hpp')])]
-    assert fold_implementation_headers_in_tagfile(tagfile, headers) is True
+    fold_implementation_headers_in_tagfile(tagfile, headers)
     files = [c for c in tagfile.findall('compound') if c.get('kind') == 'file']
     # only the public header file compound remains
     assert [require(c.find('filename')).text for c in files] == ['foo_8hpp.html']
@@ -133,7 +152,9 @@ def test_fold_index_entries_noop_without_impl_headers():
     index = etree.fromstring(
         '<doxygenindex><compound refid="foo_8hpp" kind="file"><name>foo.hpp</name></compound></doxygenindex>'
     )
-    assert fold_implementation_header_index_entries(index, {}) is False
+    before = etree.tostring(index)
+    fold_implementation_header_index_entries(index, {})
+    assert etree.tostring(index) == before
 
 
 # ----------------------------------------------------------------------------------------------------------------------
@@ -227,3 +248,63 @@ def test_normalize_tagfile_drops_dir_compounds():
     )
     assert normalize_tagfile(tagfile) is True
     assert tagfile.find('compound[@kind="dir"]') is None
+
+
+# ----------------------------------------------------------------------------------------------------------------------
+# merge_implementation_nodes, find_implementation_headers
+# ----------------------------------------------------------------------------------------------------------------------
+
+
+def file_document(id: str, location: str, sections: str = '') -> Document:
+    return Document(
+        Path(f'{id}.xml'),
+        etree.fromstring(
+            f'<doxygen><compounddef id="{id}" kind="file"><compoundname>{id}</compoundname>{sections}'
+            f'<location file="{location}"/></compounddef></doxygen>'
+        ),
+    )
+
+
+def section(kind: str, header: str, member: str) -> str:
+    header = f'<header>{header}</header>' if header else ''
+    return f'<sectiondef kind="{kind}">{header}<memberdef kind="function" id="{member}"/></sectiondef>'
+
+
+def merged_sections(public: str, impl: str) -> list:
+    documents = {
+        'foo_8hpp': file_document('foo_8hpp', 'foo.hpp', public),
+        'a_8hpp': file_document('a_8hpp', 'detail/a.hpp', impl),
+    }
+    headers = [PublicHeader('foo.hpp', 'foo_8hpp', [ImplementationHeader('detail/a.hpp', 'a_8hpp')])]
+    merge_implementation_nodes(stub_context(), documents, headers, extract_implementation_nodes(documents, headers))
+    return [
+        (s.findtext('header'), [m.get('id') for m in s.findall('memberdef')])
+        for s in require(documents['foo_8hpp'].compounddef).findall('sectiondef')
+    ]
+
+
+@pytest.mark.parametrize(
+    'public,impl,expected',
+    [
+        (section('func', '', 'x'), section('func', '', 'y'), [(None, ['x', 'y'])]),
+        (section('func', '', 'x'), section('func', '', 'x'), [(None, ['x'])]),
+        ('', section('func', '', 'y'), [(None, ['y'])]),
+        (section('user-defined', 'Group A', 'x'), section('user-defined', 'Group A', 'y'), [('Group A', ['x', 'y'])]),
+        (
+            section('user-defined', 'Group A', 'x'),
+            section('user-defined', 'Group B', 'y') + section('user-defined', 'Group C', 'z'),
+            [('Group A', ['x']), ('Group B', ['y']), ('Group C', ['z'])],
+        ),
+    ],
+    ids=['same kind', 'same member', 'new kind', 'same member group', 'different member groups'],
+)
+def test_merging_the_sections_of_an_implementation_header(public, impl, expected):
+    assert merged_sections(public, impl) == expected
+
+
+def test_an_implementation_header_with_implementation_headers_is_a_warning():
+    documents = {id: file_document(id, f'{id}.hpp') for id in 'abc'}
+    context = stub_context(implementation_headers=[('a.hpp', ['b.hpp']), ('b.hpp', ['c.hpp'])])
+    find_implementation_headers(context, documents)
+    (warning,) = context.warnings
+    assert "assign them to 'a.hpp'" in warning

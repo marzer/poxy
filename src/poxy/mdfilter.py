@@ -14,13 +14,14 @@ from here rather than the other way around, so that constraint stays intact.
 """
 
 import bisect
-import html
+import collections
 import itertools
 import os
 import re
 import sys
 import typing
 import unicodedata
+import zlib
 
 SENTINEL_AMP = r'poxyentityamp'
 SENTINEL_AT = r'poxyentityat'
@@ -39,19 +40,38 @@ _TOC_DIRECTIVE = re.compile(r'(?m)^[ \t]*(?:[@\\]tableofcontents\b|\[TOC\][ \t]*
 _TOC_HTML_LEVEL = re.compile(r'(?m)^([ \t]*)[@\\]tableofcontents\{[^}]*\bHTML:(\d+)[^}]*\}[ \t]*$')
 _TOC_MARKDOWN = re.compile(r'(?m)^([ \t]*)\[TOC\][ \t]*$')
 
-_FENCE = re.compile(r'^[ \t]*(?P<marker>`{3,}|~{3,})')
+_LIST_MARKER = r'(?:[-*+]|[0-9]{1,9}[.)])[ \t]'
+_LIST_ITEM = re.compile(rf'[ \t]*{_LIST_MARKER}')
+_INDENTED_CODE = re.compile(r'(?: {4}| {0,3}\t)[ \t]*\S')
+# a line with more backticks after the first ones is a code span
+_FENCE = re.compile(rf'[ \t]*(?:{_LIST_MARKER}[ \t]*)*(`{{3,}}(?!.*`)|~{{3,}})')
+_FENCE_END = re.compile(r'[ \t]*(`{3,}|~{3,})[ \t]*$')
+
 # must match the @code aliases in defaults.py
-_CODE_ALIASES = r'(?:cpp|out|python|meson|cmake|javascript|json|shell|bash)'
-_CODE_BEGIN = re.compile(rf'^[ \t]*[@\\](?:code|(?P<verbatim>verbatim)|{_CODE_ALIASES})\b')
-_CODE_END = re.compile(rf'[@\\](?:endcode|e(?:nd)?{_CODE_ALIASES})\b')
-_VERBATIM_END = re.compile(r'[@\\]endverbatim\b')
+_CODE_ALIASES = (r'cpp', r'out', r'python', r'meson', r'cmake', r'javascript', r'json', r'shell', r'bash')
+_BLOCK_COMMAND = re.compile(r'[ \t]*[@\\](f[\[{]|[a-z]+\b)')
+_BLOCK_COMMAND_ENDS = {r'startuml': r'[@\\]enduml\b', r'f[': r'[@\\]f\]', r'f{': r'[@\\]f\}'}
+for _name in r'verbatim dot msc htmlonly latexonly xmlonly manonly rtfonly docbookonly'.split():
+    _BLOCK_COMMAND_ENDS[_name] = rf'[@\\]end{_name}\b'
+for _name in (r'code', *_CODE_ALIASES):
+    _BLOCK_COMMAND_ENDS[_name] = rf'[@\\](?:endcode|e(?:nd)?(?:{"|".join(_CODE_ALIASES)}))\b'
+
 # a code span can cross a line break, but not a blank line
 _CODE_SPAN = re.compile(r'(?<![`\\])(`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))+?(?<!`)\1(?!`)')
 # at most 3 spaces of indent: 4+ is an indented code block, and doxygen renders it as one
 _ATX = re.compile(r'^( {0,3})(#{1,6})([ \t].*)$')
-_SETEXT = re.compile(r'^[ \t]*(=+|-+)[ \t]*$')
+_SETEXT = re.compile(r' {0,3}(=+|-+)[ \t]*$')
+_RULE = re.compile(r' {0,3}-{3,}[ \t]*$')
+_QUOTE_OR_TABLE_ROW = re.compile(r'[ \t]*(?:>|\|.*\|[ \t]*$)')
+# a line that begins or ends a comment or a block element, or that is one tag
+_HTML_BLOCK = re.compile(
+    r' {0,3}(?:<!--|</?(?:blockquote|center|details|div|h[1-6]|hr|[ou]l|li|p|pre|summary|table|tbody|thead|t[dhr])\b'
+    r'|</?[a-zA-Z][^<>]*>[ \t]*$)'
+    r'|.*-->[ \t]*$'
+)
 _EXPLICIT_LABEL = re.compile(r'\{#([^}\s]+)\}[ \t]*$')
 _MD_LINK = re.compile(r'\[([^\]]*)\]\([^)]*\)')
+_IN_PAGE_LINK = re.compile(r'(?m)((?:(?<!\\)\]\(\s*|^ {0,3}\[[^\]\n]+\]:[ \t]*)<?#)([^\s)>]+)')
 # skips images and links to markdown files, because doxygen looks for a file with that path
 _ROOT_LINK = re.compile(
     r'(?m)(?P<image>!\[(?:[^\[\]\\]|\\.|\[[^\[\]]*\])*\]\()'
@@ -64,32 +84,55 @@ _ROOT_LINK = re.compile(
 _MD_MARKUP = re.compile(r'[*`~]+')
 
 
-def _code_block_end(lines, start: int) -> int:
-    """Index of the line after the code block that begins at lines[start], or start if none begins there."""
+def _delimited_block_end(lines, start: int) -> int:
+    """Index of the line after the fenced or @code-style block at lines[start]. Returns start if no block begins there."""
     fence = _FENCE.match(lines[start])
     if fence:
-        marker = fence[r'marker']
         for i in range(start + 1, len(lines)):
-            m = _FENCE.match(lines[i])
-            if m and m[r'marker'][0] == marker[0] and len(m[r'marker']) >= len(marker):
+            m = _FENCE_END.match(lines[i])
+            if m and m[1].startswith(fence[1]):
                 return i + 1
         return len(lines)
 
-    command = _CODE_BEGIN.match(lines[start])
-    if command:
-        closer = _VERBATIM_END if command[r'verbatim'] else _CODE_END
+    command = _BLOCK_COMMAND.match(lines[start])
+    end = _BLOCK_COMMAND_ENDS.get(command[1]) if command else None
+    if end:
         for i in range(start, len(lines)):
-            if closer.search(lines[i]):
-                return i + 1
+            m = re.search(end, lines[i])
+            if m:
+                has_text_after_block = i == start and lines[i][m.end() :].strip()
+                return start if has_text_after_block else i + 1
     return start
 
 
+def _indented_block_end(lines, start: int) -> int:
+    """Index of the line after the indented code block at lines[start]. Returns start if no block begins there."""
+    end = start
+    for i in range(start, len(lines)):
+        if _INDENTED_CODE.match(lines[i]):
+            end = i + 1
+        elif lines[i].strip():
+            break
+    return end
+
+
 def fence_mask(lines) -> list:
-    """Per-line flags marking which lines are inside (or delimiting) a fenced or @code-style block."""
+    """Per-line flags marking which lines are inside (or delimiting) a code block, or a block command like @dot."""
     mask = []
+    in_list = False
     while len(mask) < len(lines):
-        length = _code_block_end(lines, len(mask)) - len(mask)
-        mask += [True] * length if length else [False]
+        start = len(mask)
+        after_blank = start == 0 or not lines[start - 1].strip()
+        if _LIST_ITEM.match(lines[start]):
+            in_list = True
+        elif after_blank and lines[start][:1].strip():
+            in_list = False
+
+        end = _delimited_block_end(lines, start)
+        # in a list, text with this indent can be a paragraph of an item
+        if end == start and after_blank and not in_list:
+            end = _indented_block_end(lines, start)
+        mask += [True] * (end - start) if end > start else [False]
     return mask
 
 
@@ -173,6 +216,20 @@ def split_heading_label(heading: str) -> tuple:
     return (heading[: m.start()].strip(), m[1])
 
 
+def _can_be_underlined(lines, i: int) -> bool:
+    """False if lines[i] belongs to a list, a quote, a table or a block of html, where '---' is a horizontal rule."""
+    first = i
+    while first > 0:
+        above = lines[first - 1]
+        if not above.strip() or _ATX.match(above) or _SETEXT.match(above) or _FENCE_END.match(above):
+            break
+        first -= 1
+    # '1. Introduction' on its own is the text of a heading in many documents
+    is_list = _LIST_ITEM.match(lines[first]) and (first < i or not lines[first].lstrip()[0].isdigit())
+    is_quote_or_table = _QUOTE_OR_TABLE_ROW.match(lines[first]) or _QUOTE_OR_TABLE_ROW.match(lines[i])
+    return not (is_list or is_quote_or_table or _HTML_BLOCK.match(lines[i]) or _INDENTED_CODE.match(lines[first]))
+
+
 def setext_to_atx(text: str) -> str:
     """Rewrites '===' / '---' underlined headings into their equivalent '#' / '##' form."""
     lines = text.split('\n')
@@ -181,20 +238,18 @@ def setext_to_atx(text: str) -> str:
     i = 0
     while i < len(lines):
         line = lines[i]
-        underlined = (
-            i + 1 < len(lines)
-            and not mask[i]
-            and not mask[i + 1]
-            and line.strip()
-            and not line.lstrip().startswith(r'#')
-            and _SETEXT.fullmatch(lines[i + 1])
-        )
-        if underlined:
-            out.append(rf'{"#" if lines[i + 1].strip()[0] == "=" else "##"} {line.strip()}')
-            i += 2
-            continue
-        out.append(line)
         i += 1
+        out.append(line)
+        if i == len(lines) or mask[i - 1] or mask[i] or not line.strip() or line.lstrip().startswith(r'#'):
+            continue
+        underline = _SETEXT.match(lines[i])
+        if not underline:
+            continue
+        if _RULE.match(lines[i]) and not _can_be_underlined(lines, i - 1):
+            out.append('')  # after a blank line, doxygen does not take the rule for an underline
+        else:
+            out[-1] = rf'{"#" if underline[1][0] == "=" else "##"} {line.strip()}'
+            i += 1
     return '\n'.join(out)
 
 
@@ -274,6 +329,36 @@ def label_headings(text: str, prefix: str = '', *, skip_title: bool = False) -> 
     return '\n'.join(lines)
 
 
+def _github_anchor(heading: str) -> str:
+    text = re.sub(r'[ \t]+#+[ \t]*$', '', _MD_LINK.sub(r'\1', heading))
+    text = re.sub(r'&#?\w+;|[^\w\- ]', '', text.strip().lower())
+    return text.replace(r' ', r'-')
+
+
+def resolve_heading_links(text: str) -> str:
+    """Changes the in-page links that use the heading anchors of GitHub to the labels of those headings."""
+    lines = text.split('\n')
+    labels = {}
+    counts = collections.Counter()
+    for line, is_code in zip(lines, fence_mask(lines)):
+        m = None if is_code else _ATX.match(line)
+        if not m:
+            continue
+        heading, label = split_heading_label(m[3])
+        anchor = _github_anchor(heading)
+        count = counts[anchor]
+        counts[anchor] += 1
+        if label:
+            labels.setdefault(rf'{anchor}-{count}' if count else anchor, label)
+
+    def resolve(m) -> str:
+        if m[2] in labels.values():
+            return m[0]
+        return m[1] + labels.get(m[2].lower(), m[2])
+
+    return sub_outside_code(_IN_PAGE_LINK, resolve, text)
+
+
 def normalize_toc_directives(text: str) -> str:
     """Retarget TOC directives doxygen would drop from XML so it emits <tableofcontents> (which m.css needs):
     '@tableofcontents{HTML:N}' -> '@tableofcontents{XML:N}' (doxygen then emits it, pruned to N levels), and
@@ -283,36 +368,37 @@ def normalize_toc_directives(text: str) -> str:
     return text
 
 
-def strip_handrolled_toc(text: str) -> str:
+def strip_handrolled_toc(text: str, *, has_title: bool = True, has_toc: bool = False) -> str:
     """Remove a hand-authored bullet-list table of contents - a contiguous run of list items that are each
     nothing but an in-page anchor link - and, if the document then has no TOC directive, insert an
     @tableofcontents where the list was so poxy still renders its styled TOC nav.
 
     Such lists are common in GitHub READMEs (auto-generated by various editors) but duplicate the TOC poxy
-    builds from @tableofcontents, and their GitHub-style slug links do not resolve against doxygen's own
-    heading anchors anyway."""
+    builds from @tableofcontents. A list further down is a normal list, unless its heading says otherwise."""
     lines = text.split('\n')
     mask = fence_mask(lines)
 
-    # find the first maximal run of >= 2 consecutive TOC-bullet lines
-    start = end = None
-    i = 0
-    while i < len(lines):
-        if not mask[i] and _TOC_BULLET.match(lines[i]):
-            j = i
-            while j < len(lines) and not mask[j] and _TOC_BULLET.match(lines[j]):
-                j += 1
-            if j - i >= 2:
-                start, end = i, j
-                break
-            i = j
-        else:
-            i += 1
-    if start is None:
+    # find the first run of >= 2 consecutive TOC-bullet lines that is at the top or below a 'contents' heading
+    can_be_toc = True
+    headings_above = 0
+    start = 0
+    while start < len(lines):
+        m = None if mask[start] else _ATX.match(lines[start])
+        if m:
+            headings_above += 1
+            can_be_toc = headings_above <= int(has_title) or slugify(m[3]) in (r'contents', r'table_of_contents')
+        end = start
+        while end < len(lines) and not mask[end] and _TOC_BULLET.match(lines[end]):
+            end += 1
+        if can_be_toc and end - start >= 2:
+            break
+        start = max(end, start + 1)
+    else:
         return text
 
     before, after = lines[:start], lines[end:]
-    if not any(_TOC_DIRECTIVE.match(line) for line, is_code in zip(lines, mask) if not is_code):
+    has_directive = any(_TOC_DIRECTIVE.match(line) for line, is_code in zip(lines, mask) if not is_code)
+    if not has_toc and not has_directive:
         before.append(r'@tableofcontents')
     elif before and not before[-1].strip():
         while after and not after[0].strip():
@@ -344,7 +430,9 @@ def protect_entities(text: str) -> str:
 
 def restore_entities(text: str) -> str:
     """Replace the sentinels with the characters they stand for. The result is not HTML-escaped."""
-    # protect_links() does not recognise indented code blocks
+    import html  # slow, and the filter does not need it
+
+    # protect_links() does not recognise indented code in a list
     text = text.replace(SENTINEL_AMP, r'&').replace(SENTINEL_AT, r'@').replace(SENTINEL_LINK, r'')
     return _HEX_SENTINEL.sub(lambda m: html.unescape(rf'&#x{m[1]};'), text)
 
@@ -355,23 +443,50 @@ def protect_links(text: str) -> str:
     return sub_outside_code(_ROOT_LINK, lambda m: m[0] if m[r'image'] else m[0] + SENTINEL_LINK, text)
 
 
-def preprocess(text: str, prefix: str = '') -> str:
+def preprocess(text: str, prefix: str = '', *, has_title: bool = True, has_toc: bool = False) -> str:
+    """Applies all of the markdown passes.
+
+    has_title means that the opening heading is the title of the page. has_toc means that the page gets a
+    table of contents from elsewhere."""
     # labelling runs before the sentinels go in, so slugs come from the real heading text
-    text = label_headings(setext_to_atx(text), prefix, skip_title=True)
-    return strip_handrolled_toc(normalize_toc_directives(protect_links(protect_entities(text))))
+    text = label_headings(setext_to_atx(text), prefix, skip_title=has_title)
+    text = protect_links(protect_entities(resolve_heading_links(text)))
+    if not has_toc:
+        text = normalize_toc_directives(text)
+    return strip_handrolled_toc(text, has_title=has_title, has_toc=has_toc)
+
+
+def label_prefix(path: str, ambiguous_stems: typing.Collection[str] = ()) -> str:
+    """The prefix for the heading labels of a file. This is the slug of the stem. If the stem is ambiguous, it is
+    the slug of the path relative to the working directory. Both stay the same wherever the build runs."""
+    stem = slugify(os.path.splitext(os.path.basename(path))[0])
+    if stem and stem not in ambiguous_stems:
+        return stem
+    path = os.path.splitext(os.path.relpath(path))[0].replace('\\', r'/')
+    slug = slugify(path.replace(r'../', r'parent/'))
+    # paths that differ only in non-latin letters have the same slug
+    return slug if path.isascii() else rf'{slug}_{zlib.crc32(os.fsencode(path)):08x}'
+
+
+def read_markdown(path) -> tuple:
+    """Returns (text, is_utf8). Bytes that are not utf-8 are replaced."""
+    try:
+        with open(path, encoding=r'utf-8-sig') as f:
+            return (f.read(), True)
+    except UnicodeDecodeError:
+        with open(path, encoding=r'utf-8-sig', errors=r'replace') as f:
+            return (f.read(), False)
 
 
 def main() -> int:
     if len(sys.argv) < 2:
         return 1
-    path = sys.argv[1]
-    with open(path, encoding=r'utf-8') as f:
-        text = f.read()
-    # the basename stem, never the full path: it is project source, so it stays the same wherever the
-    # build runs, which the golden tests require
-    stem = os.path.splitext(os.path.basename(path))[0]
+    *ambiguous_stems, path = sys.argv[1:]
+    text, is_utf8 = read_markdown(path)
+    if not is_utf8:
+        print(rf'{path}:1: warning: the file is not valid utf-8', file=sys.stderr)
     # sys.stdout uses the locale's encoding, and doxygen expects utf-8
-    sys.stdout.buffer.write(preprocess(text, stem).encode(r'utf-8'))
+    sys.stdout.buffer.write(preprocess(text, label_prefix(path, ambiguous_stems)).encode(r'utf-8'))
     return 0
 
 

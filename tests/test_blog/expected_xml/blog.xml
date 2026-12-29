@@ -14,30 +14,23 @@
 			<para>
 				<itemizedlist>
 					<listitem>
-						<para>2026-04-11 <ref refid="blog_2026_04_11_second" kindref="compound">second</ref>
-						</para>
+						<para>2026-04-11 <ref refid="blog_2026_04_11_second" kindref="compound">second</ref></para>
 					</listitem>
 					<listitem>
-						<para>2026-04-11 <ref refid="blog_2026_04_11" kindref="compound">More Media</ref>
-						</para>
+						<para>2026-04-11 <ref refid="blog_2026_04_11" kindref="compound">More Media</ref></para>
 					</listitem>
 					<listitem>
-						<para>2026-03-02 <ref refid="blog_2026_03_02" kindref="compound">A Tricky Body</ref>
-						</para>
+						<para>2026-03-02 <ref refid="blog_2026_03_02" kindref="compound">A Tricky Body</ref></para>
 					</listitem>
 					<listitem>
-						<para>2026-02-20 <ref refid="blog_2026_02_20_custom_slug" kindref="compound">Titled From Front Matter</ref>
-						</para>
+						<para>2026-02-20 <ref refid="blog_2026_02_20_custom_slug" kindref="compound">Titled From Front Matter</ref></para>
 					</listitem>
 					<listitem>
-						<para>2026-01-15 <ref refid="blog_2026_01_15_hello_world" kindref="compound">Hello, World!</ref>
-						</para>
+						<para>2026-01-15 <ref refid="blog_2026_01_15_hello_world" kindref="compound">Hello, World!</ref></para>
 					</listitem>
 				</itemizedlist>
 			</para>
-			<para>
-				<ref refid="blog_tags" kindref="compound">Tags</ref>
-			</para>
+			<para><ref refid="blog_tags" kindref="compound">Tags</ref> </para>
 		</detaileddescription>
 		<location file="poxy_blog_index.dox"/>
 	</compounddef>

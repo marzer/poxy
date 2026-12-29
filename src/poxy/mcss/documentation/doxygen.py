@@ -46,6 +46,7 @@ import sys
 import re
 import html
 import inspect
+import io
 import os
 import glob
 import mimetypes
@@ -53,7 +54,7 @@ import shutil
 import subprocess
 import urllib.parse
 import logging
-from types import SimpleNamespace as Empty
+from types import ModuleType, SimpleNamespace as Empty
 from typing import Tuple, Dict, Any, List
 
 from importlib.machinery import SourceFileLoader
@@ -61,6 +62,7 @@ from jinja2 import Environment, FileSystemLoader
 from pygments import highlight
 from pygments.formatters import HtmlFormatter
 from pygments.lexers import TextLexer, BashSessionLexer, get_lexer_by_name, find_lexer_class_for_filename
+from pygments.token import Token
 
 from _search import CssClass, ResultFlag, ResultMap, Trie, Serializer, serialize_search_data, base85encode_search_data, search_filename, searchdata_filename, searchdata_filename_b85, searchdata_format_version
 
@@ -177,6 +179,7 @@ class StateCompound:
         self.url: str
         self.brief: str
         self.has_details: bool
+        self.has_page: bool
         self.deprecated: str
         self.is_final: bool = None
         self.children: List[str]
@@ -187,6 +190,7 @@ class State:
         self.basedir = ''
         self.compounds: Dict[str, StateCompound] = {}
         self.includes: Dict[str, str] = {}
+        self.concept_users: Dict[str, Dict[Tuple[str, str], Any]] = {} # concept ID -> (kind, name) -> user
         self.search: List[Any] = []
         self.examples: List[Any] = []
         self.doxyfile: Dict[str, Any] = {}
@@ -227,23 +231,15 @@ def add_wbr(text: str) -> str:
     else:
         return text
 
-def toc_depth(toc):
-    # max nesting depth of a doxygen <tableofcontents> tocsect tree (0 if None/empty). doxygen prunes this
-    # tree to N for @tableofcontents{...:N}, so it tells us how deep the page TOC was requested to go.
-    if toc is None:
-        return 0
-    depth = 0
-    for tocsect in toc.findall('tocsect'):
-        depth = max(depth, 1 + toc_depth(tocsect.find('tableofcontents')))
-    return depth
+def filter_sections(sections, ids):
+    # a section whose parent is not in the list takes the place of the parent
+    out = []
+    for id, title, children in sections:
+        children = filter_sections(children, ids)
+        out += [(id, title, children)] if id in ids else children
+    return out
 
-def prune_sections(sections, depth):
-    # trim the nested (id, title, children) section list to at most `depth` levels
-    if depth <= 0:
-        return []
-    return [(id, title, prune_sections(children, depth - 1)) for id, title, children in sections]
-
-def parse_ref(state: State, element: ET.Element, add_inline_css_class: str = None) -> str:
+def parse_ref_target(state: State, element: ET.Element) -> Tuple[str, str]:
     id = element.attrib['refid']
 
     if element.attrib['kindref'] == 'compound':
@@ -275,6 +271,10 @@ def parse_ref(state: State, element: ET.Element, add_inline_css_class: str = Non
         class_ = 'm-doc-external'
     else:
         class_ = 'm-doc'
+    return url, class_
+
+def parse_ref(state: State, element: ET.Element, add_inline_css_class: str = None) -> str:
+    url, class_ = parse_ref_target(state, element)
     if add_inline_css_class: # Overrides the default set above
         class_ = add_inline_css_class
 
@@ -340,14 +340,14 @@ def parse_id_and_include(state: State, element: ET.Element) -> Tuple[str, str, s
         elif state.current_include and state.current_include != file:
             state.current_include = None
 
-    # Extract corresponding include also for class/struct/union/concept "relateds", if
+    # Extract corresponding include also for class/struct/union "relateds", if
     # it's different from what the class has. This also forcibly enables
     # has_details (unlike the case above, where has_details will be enabled
     # only if all members don't have the same include) -- however if
     # SHOW_INCLUDE_FILES isn't enabled or the file is not documented, this
     # would generate useless empty detailed sections so in that case it's not
     # set.
-    if state.current_kind in ['class', 'struct', 'union', 'concept']:
+    if state.current_kind in ['class', 'struct', 'union']:
         location_attribs = element.find('location').attrib
         file = location_attribs['declfile'] if 'declfile' in location_attribs else location_attribs['file']
         if state.current_include != file:
@@ -383,9 +383,7 @@ def fix_type_spacing(type: str) -> str:
         .replace(' &amp;', '&amp;')
         .replace(' *', '*'))
 
-def parse_type(state: State, type: ET.Element) -> str:
-    # Constructors and typeless enums might not have it
-    if type is None: return None
+def parse_linked_text(state: State, type: ET.Element) -> str:
     out = html.escape(type.text) if type.text else ''
 
     i: ET.Element
@@ -405,8 +403,112 @@ def parse_type(state: State, type: ET.Element) -> str:
 
         if i.tail: out += html.escape(i.tail)
 
+    return out.strip()
+
+def parse_type(state: State, type: ET.Element) -> str:
+    # Constructors and typeless enums might not have it
+    if type is None: return None
     # Remove spacing inside <> and before & and *
-    return fix_type_spacing(out).strip()
+    return fix_type_spacing(parse_linked_text(state, type)).strip()
+
+# Doxygen puts a clause after the template parameter list and a clause after
+# the signature into the same element
+def parse_requires_clause(state: State, element: ET.Element) -> str:
+    clause = element.find('requiresclause')
+    return parse_linked_text(state, clause) if clause is not None else ''
+
+def parse_concept_definition(state: State, element: ET.Element) -> str:
+    if element is None: return ''
+
+    code = element.text or ''
+    links: List[Tuple[int, int, ET.Element]] = []
+    for i in element:
+        begin = len(code)
+        code += ''.join(i.itertext())
+        if i.tag == 'ref' and i.attrib['refid'] != state.current_definition_url_base:
+            links += [(begin, len(code), i)]
+        code += i.tail or ''
+
+    lexer = get_lexer_by_name('c++', stripnl=False, ensurenl=False)
+    formatter = HtmlFormatter(nowrap=True)
+    tokens = list(lexer.get_tokens(code))
+
+    def highlight_range(begin, end, is_type=False):
+        range_tokens = []
+        offset = 0
+        for type, value in tokens:
+            value_in_range = value[max(begin - offset, 0):max(end - offset, 0)]
+            if value_in_range: range_tokens += [(type, value_in_range)]
+            offset += len(value)
+        if is_type and range_tokens: range_tokens[-1] = (Token.Name.Class, range_tokens[-1][1])
+        out = io.StringIO()
+        formatter.format(range_tokens, out)
+        # The formatter always ends the last line
+        return out.getvalue() if code[begin:end].endswith('\n') else out.getvalue()[:-1]
+
+    out = ''
+    offset = 0
+    for begin, end, ref in links:
+        out += highlight_range(offset, begin)
+        out += '<a href="{}" class="{}">{}</a>'.format(*parse_ref_target(state, ref), highlight_range(begin, end, ref.attrib['kindref'] == 'compound'))
+        offset = end
+    return (out + highlight_range(offset, len(code))).strip()
+
+# Yields the ID of each concept in the signature or the constraints of a
+# <compounddef> or a <memberdef>
+def find_used_concepts(element: ET.Element):
+    for i in element:
+        if i.tag in ['templateparamlist', 'param']:
+            yield from find_used_concepts(i)
+        elif i.tag in ['type', 'requiresclause'] or (i.tag == 'initializer' and element.attrib.get('kind') == 'concept'):
+            for ref in i.iter('ref'):
+                if ref.attrib['refid'].startswith('concept'):
+                    yield ref.attrib['refid']
+
+# The kinds are in the order in which a concept page lists them
+concept_user_keywords = {
+    'concept': 'concept',
+    'class': 'class',
+    'struct': 'struct',
+    'union': 'union',
+    'typedef': 'using',
+    'function': '',
+    'friend': 'friend',
+    'variable': ''
+}
+
+def extract_concept_users(state: State, element: ET.Element, name: str):
+    base, _, anchor = element.attrib['id'].rpartition('_1') if element.tag == 'memberdef' else (element.attrib['id'], '', '')
+    kind = element.attrib['kind']
+    # Friends are not members, so an access specifier has no effect on them
+    is_private = element.attrib.get('prot') == 'private' and kind != 'friend'
+    if kind not in concept_user_keywords or is_private or not (len(element.find('briefdescription')) or len(element.find('detaileddescription'))):
+        return
+    state.current_definition_url_base = base
+    for id in set(find_used_concepts(element)):
+        # Overloads are listed once
+        users = state.concept_users.setdefault(id, {})
+        if id == element.attrib['id'] or (kind, name) in users: continue
+        user = Empty()
+        user.keyword = concept_user_keywords[kind]
+        user.compound_id = base
+        user.name = fix_type_spacing(html.escape(name)) + ('()' if kind in ['function', 'friend'] and element.findtext('argsstring') else '')
+        user.url = base + '.html' + ('#' + anchor if anchor else '')
+        user.brief = parse_desc(state, element.find('briefdescription'))
+        users[kind, name] = user
+
+def find_concept_users(state: State, concept):
+    parent = state.compounds[concept.id].parent
+    # Names in the namespace of the concept are relative to it
+    prefix = state.compounds[parent].name + '::' if parent else ''
+    kinds = list(concept_user_keywords)
+    out = []
+    for _, user in sorted(state.concept_users.get(concept.id, {}).items(), key=lambda i: (kinds.index(i[0][0]), i[0][1])):
+        # Add it only if there is a page to link to
+        if user.compound_id not in state.compounds or not state.compounds[user.compound_id].has_page: continue
+        if user.name.startswith(prefix): user.name = user.name[len(prefix):]
+        out += [user]
+    return out
 
 def parse_desc_internal(state: State, element: ET.Element, immediate_parent: ET.Element = None, trim = True, add_css_class = None):
     out = Empty()
@@ -1179,7 +1281,7 @@ def parse_desc_internal(state: State, element: ET.Element, immediate_parent: ET.
                     # that, the name was absolute, os.path.join() should do the
                     # right thing in both cases.
                     path = os.path.join(state.basedir, state.doxyfile['OUTPUT_DIRECTORY'], state.doxyfile['XML_OUTPUT'], i.attrib['name'])
-                    with open(path, 'r') as f:
+                    with open(path, 'r', encoding='utf-8') as f:
                         source = f.read()
                 # Since 1.8.16 the whole <dotfile> tag is dropped if the file
                 # doesn't exist. Such a great solution that it's unfathomable.
@@ -2164,7 +2266,7 @@ def parse_func(state: State, element: ET.Element):
                 # decltype(auto), see the cpp_function_attributes test for a
                 # repro case) has not been a problem, but this handling is left
                 # as a future-proofing mechanism.
-                func.type = func.type[:len(kw)].strip()
+                func.type = func.type[:-len(kw)].strip()
             else:
                 continue
             matched_bad_keyword = True
@@ -2250,6 +2352,7 @@ def parse_func(state: State, element: ET.Element):
     func.is_slot = element.attrib['kind'] == 'slot'
 
     func.has_template_details, func.templates = parse_template_params(state, element.find('templateparamlist'), templates)
+    func.requires = parse_requires_clause(state, element)
 
     func.has_param_details = False
     func.params = []
@@ -2337,7 +2440,7 @@ def parse_var(state: State, element: ET.Element):
     var = Empty()
     state.current_definition_url_base, var.base_url, var.id, var.include, var.has_details = parse_id_and_include(state, element)
     var.type = parse_type(state, element.find('type'))
-    if var.type.startswith('constexpr'):
+    if var.type.startswith('constexpr '):
         var.type = var.type[10:]
         var.is_constexpr = True
     else:
@@ -2346,13 +2449,14 @@ def parse_var(state: State, element: ET.Element):
     # `static constexpr` it doesn't. In both cases the static="yes" is put
     # there correctly. Same case is for functions, although there it's further
     # complicated with other possible keyword combinations. Fixed in 1.11.
-    if var.type.startswith('static'):
+    if var.type.startswith('static '):
         var.type = var.type[7:]
     # Constexpr can be also an attribute, merge with that. Until
     # https://github.com/doxygen/doxygen/commit/b51d6d2dd2cb6a4945a3775a649e7eca8e120515
     # (1.11) it seems it was present both in the signature and in the attribs.
     if 'constexpr' in element.attrib:
         var.is_constexpr = var.is_constexpr or element.attrib['constexpr'] == 'yes'
+    var.is_constinit = element.attrib.get('constinit') == 'yes'
     var.is_static = element.attrib['static'] == 'yes'
     var.is_protected = element.attrib['prot'] == 'protected'
     var.is_private = element.attrib['prot'] == 'private'
@@ -2360,25 +2464,6 @@ def parse_var(state: State, element: ET.Element):
     var.brief = parse_desc(state, element.find('briefdescription'))
     var.description, templates, search_keywords, var.deprecated, var.since = parse_var_desc(state, element)
     var.has_template_details, var.templates = parse_template_params(state, element.find('templateparamlist'), templates)
-
-    # in 1.9.2+ the static and constexpr specifiers sometimes leak into the type definition
-    # while _also_ being exposed as an XML attribute, leading to nightmares like "static static int x"
-    # (this logic is a simplified version of the same fix in parse_func())
-    var.type = parse_type(state, element.find('type'))
-    matched_keyword = True
-    while matched_keyword:
-        matched_keyword = False
-        for kw in ('static', 'constexpr', 'constinit'):
-            if var.type.startswith(kw + ' '):
-                var.type = var.type[len(kw):].strip()
-            elif var.type.endswith(' ' + kw):
-                var.type = var.type[:len(kw)].strip()
-            else:
-                continue
-            matched_keyword = True
-            setattr(var, 'is_' + kw, True)
-    for kw in ('static', 'constexpr', 'constinit'):
-        setattr(var, 'is_' + kw, getattr(var, 'is_' + kw, False) or (kw in element.attrib and element.attrib[kw] == 'yes'))
 
     if var.base_url == state.current_compound_url and (var.description or var.has_template_details):
         var.has_details = True # has_details might already be True from above
@@ -2466,6 +2551,18 @@ def is_a_stupid_empty_markdown_page(compounddef: ET.Element):
     # pages with custom titles.
     return compounddef.find('compoundname').text.startswith('md_') and compounddef.find('compoundname').text.endswith(compounddef.find('title').text) and not compounddef.find('briefdescription') and not compounddef.find('detaileddescription')
 
+# These get no page
+def is_private_or_anonymous(compounddef: ET.Element) -> bool:
+    if compounddef.attrib['kind'] in ['struct', 'class', 'union']:
+        return compounddef.attrib.get('prot') == 'private'
+    # Doxygen 1.9.7+ makes <compoundname> empty for anonymous namespaces,
+    # earlier versions put a generated name with @ there. See
+    # test_compound.Ignored for a corresponding test case. Similar difference
+    # is with anonymous enums.
+    # https://github.com/doxygen/doxygen/commit/a18e4c76ed6415893800c7d77a2f798614fb638b
+    name = compounddef.find('compoundname').text
+    return compounddef.attrib['kind'] == 'namespace' and (name is None or '@' in name)
+
 def extract_metadata(state: State, xml):
     # parse_desc() / parse_inline_desc() is called from here, be sure to set
     # current filename so it's reflected in possible warnings
@@ -2536,6 +2633,7 @@ def extract_metadata(state: State, xml):
     # for pages because that doesn't reflect CASE_SENSE_NAMES. THANKS DOXYGEN.
     # This is similar to compound.url_base handling in parse_xml() below.
     compound.url = 'index.html' if compound.kind == 'page' and compound.id == 'indexpage' else compound.id + '.html'
+    state.current_definition_url_base = compound.id
     compound.brief = parse_desc(state, compounddef.find('briefdescription'))
     # Groups are explicitly created so they *have details*, other
     # things need to have at least some documentation. Pages are treated as
@@ -2545,6 +2643,7 @@ def extract_metadata(state: State, xml):
     # to check that `detaileddescription` actually has any children. Checking
     # against None is not enough as it could be present but be empty.
     compound.has_details = compound.kind == 'group' or compound.brief or len(compounddef.find('detaileddescription')) or (compound.kind == 'page' and not is_a_stupid_empty_markdown_page(compounddef))
+    compound.has_page = compound.has_details and not is_private_or_anonymous(compounddef)
     compound.children = []
 
     # Version badges, deprecation status. If @since is followed by
@@ -2583,6 +2682,11 @@ def extract_metadata(state: State, xml):
 
         # Parse template list for classes
         _, compound.templates = parse_template_params(state, compounddef.find('templateparamlist'), {})
+        compound.requires = parse_requires_clause(state, compounddef)
+        extract_concept_users(state, compounddef, compounddef.findtext('compoundname'))
+
+    for i in compounddef.iterfind('sectiondef/memberdef'):
+        extract_concept_users(state, i, i.findtext('qualifiedname') or i.findtext('name'))
 
     # Files have <innerclass> and <innernamespace> but that's not what we want,
     # so separate the children queries based on compound type
@@ -2829,14 +2933,7 @@ def parse_xml(state: State, xml: str):
 
     assert len([i for i in root]) == 1
 
-    # Ignoring private structs/classes and unnamed namespaces
-    if ((compounddef.attrib['kind'] in ['struct', 'class', 'union', 'concept'] and 'prot' in compounddef.attrib and compounddef.attrib['prot'] == 'private') or
-        # Doxygen 1.9.7+ makes <compoundname> empty for anonymous namespaces,
-        # earlier versions put a generated name with @ there. See
-        # test_compound.Ignored for a corresponding test case. Similar
-        # difference is with anonymous enums.
-        # https://github.com/doxygen/doxygen/commit/a18e4c76ed6415893800c7d77a2f798614fb638b
-        (compounddef.attrib['kind'] == 'namespace' and (compounddef.find('compoundname').text is None or '@' in compounddef.find('compoundname').text))):
+    if is_private_or_anonymous(compounddef):
         logging.debug("{}: only private things, skipping".format(state.current))
         return None
 
@@ -2878,6 +2975,8 @@ def parse_xml(state: State, xml: str):
     compound.include = None
     compound.has_template_details = False
     compound.templates = None
+    compound.requires = parse_requires_clause(state, compounddef)
+    compound.definition = parse_concept_definition(state, compounddef.find('initializer')) if compound.kind == 'concept' else ''
     compound.brief = parse_desc(state, compounddef.find('briefdescription'))
     compound.description, templates, compound.sections, footer_navigation, example_navigation, search_keywords, compound.deprecated, compound.since = parse_toplevel_desc(state, compounddef.find('detaileddescription'))
     compound.example_navigation = None
@@ -3013,13 +3112,9 @@ def parse_xml(state: State, xml: str):
         state.current_include = None
 
     if compound.kind == 'page':
-        # m.css builds the page TOC from the body section structure; gate and depth-limit it by doxygen's
-        # <tableofcontents> (absent => no TOC; @tableofcontents{...:N} => doxygen prunes that tree to N levels)
-        toc = compounddef.find('tableofcontents')
-        if toc is None:
-            compound.sections = []
-        else:
-            compound.sections = prune_sections(compound.sections, toc_depth(toc))
+        # Doxygen lists only the sections that the page has asked for, to a maximum depth
+        toc_ids = {i.text[len(compounddef.attrib['id']) + 2:] for i in compounddef.iterfind('tableofcontents//reference')}
+        compound.sections = filter_sections(compound.sections, toc_ids)
 
         # Enable footer navigation, if requested
         if footer_navigation:
@@ -3127,16 +3222,16 @@ def parse_xml(state: State, xml: str):
                     child_type.deprecated = symbol.deprecated
                     child_type.since = symbol.since
                     child_type.templates = symbol.templates
+                    child_type.requires = symbol.requires
 
-                    # Put classes and concepts into the public/protected section for
-                    # inner types
-                    if compound.kind in ['class', 'struct', 'union', 'concept']:
-                        inner_section = 'concept' if symbol.kind == 'concept' else 'class'
+                    # Put classes into the public/protected section for inner
+                    # types
+                    if compound.kind in ['class', 'struct', 'union']:
                         if compounddef_child.attrib['prot'] == 'public':
-                            compound.public_types += [(inner_section, child_type)]
+                            compound.public_types += [('class', child_type)]
                         else:
                             assert compounddef_child.attrib['prot'] == 'protected'
-                            compound.protected_types += [(inner_section, child_type)]
+                            compound.protected_types += [('class', child_type)]
                     else:
                         assert compound.kind in ['namespace', 'group', 'file']
                         if symbol.kind == 'concept':
@@ -3171,6 +3266,7 @@ def parse_xml(state: State, xml: str):
                     class_.name = symbol_name
                     class_.brief = symbol.brief
                     class_.templates = symbol.templates
+                    class_.requires = symbol.requires
                     class_.deprecated = symbol.deprecated
                     class_.since = symbol.since
                     class_.is_protected = compounddef_child.attrib['prot'] == 'protected'
@@ -3197,6 +3293,7 @@ def parse_xml(state: State, xml: str):
                     class_.name = symbol.leaf_name if state.compounds[compound.id].parent and symbol.parent and symbol.parent.startswith(state.compounds[compound.id].parent) else symbol.name
                     class_.brief = symbol.brief
                     class_.templates = symbol.templates
+                    class_.requires = symbol.requires
                     class_.deprecated = symbol.deprecated
                     class_.since = symbol.since
                     class_.is_virtual = compounddef_child.attrib['virt'] == 'virtual'
@@ -3530,6 +3627,7 @@ def parse_xml(state: State, xml: str):
                                             'innerpage', # doesn't add anything to output
                                             'location', # handled above
                                             'initializer', # handled above
+                                            'requiresclause', # handled above
                                             'includes',
                                             'includedby',
                                             'incdepgraph',
@@ -3559,6 +3657,9 @@ def parse_xml(state: State, xml: str):
             compound.prefix_wbr += '&gt;'
 
         compound.prefix_wbr += '::<wbr />'
+
+    if compound.kind == 'concept':
+        compound.concept_users = find_concept_users(state, compound)
 
     # Example pages
     if compound.kind == 'example':
@@ -4200,6 +4301,25 @@ def run(state: State, *, templates=default_templates, wildcard=default_wildcard,
     env.filters['basename_or_url'] = basename_or_url
     env.filters['urljoin'] = urllib.parse.urljoin
 
+    # Doxygen version is not set for pages that are totally without Doxygen
+    # involvement
+    def write_page(template, filename, version=None, **data):
+        rendered = env.get_template(template).render(
+            DOXYGEN_VERSION=version,
+            FILENAME=filename,
+            SEARCHDATA_FORMAT_VERSION=searchdata_format_version,
+            # TODO: whitelist only what matters from doxyfile
+            **data, **state.doxyfile, **state.config)
+        with open(os.path.join(html_output, filename), 'wb') as f:
+            f.write(rendered.encode('utf-8'))
+            # Add back a trailing newline so we don't need to bother with
+            # patching test files to include a trailing newline to make Git
+            # happy. Can't use keep_trailing_newline because that'd add it also
+            # for nested templates :( The rendered file should never contain a
+            # trailing newline on its own.
+            assert not rendered.endswith('\n')
+            f.write(b'\n')
+
     # Do a pre-pass and gather:
     # - brief descriptions of all classes, concepts, namespaces, dirs and files because
     #   the brief desc is not part of the <inner*> tag
@@ -4227,24 +4347,7 @@ def run(state: State, *, templates=default_templates, wildcard=default_wildcard,
                     continue
                 file = '{}.html'.format(i)
 
-                template = env.get_template(file)
-                rendered = template.render(index=parsed.index,
-                    DOXYGEN_VERSION=parsed.version,
-                    FILENAME=file,
-                    SEARCHDATA_FORMAT_VERSION=searchdata_format_version,
-                    # TODO: whitelist only what matters from doxyfile
-                    **state.doxyfile, **state.config)
-
-                output = os.path.join(html_output, file)
-                with open(output, 'wb') as f:
-                    f.write(rendered.encode('utf-8'))
-                    # Add back a trailing newline so we don't need to bother
-                    # with patching test files to include a trailing newline to
-                    # make Git happy. Can't use keep_trailing_newline because
-                    # that'd add it also for nested templates :( The rendered
-                    # file should never contain a trailing newline on its own.
-                    assert not rendered.endswith('\n')
-                    f.write(b'\n')
+                write_page(file, file, version=parsed.version, index=parsed.index)
         else:
             parsed = parse_xml(state, file)
             if not parsed: continue
@@ -4252,7 +4355,8 @@ def run(state: State, *, templates=default_templates, wildcard=default_wildcard,
             # collect documented #defines at their canonical compound (matches the search dedup
             # condition in parse_define) for the top-level macros index page
             if parsed.compound.kind in ('file', 'group'):
-                for define in parsed.compound.defines:
+                in_groups = [member for group in parsed.compound.groups for kind, member in group.members if kind == 'define']
+                for define in parsed.compound.defines + in_groups:
                     if define.base_url != parsed.compound.url:
                         continue
                     entry = Empty()
@@ -4264,41 +4368,12 @@ def run(state: State, *, templates=default_templates, wildcard=default_wildcard,
                     entry.since = define.since
                     macros += [entry]
 
-            template = env.get_template('{}.html'.format(parsed.compound.kind))
-            rendered = template.render(compound=parsed.compound,
-                DOXYGEN_VERSION=parsed.version,
-                FILENAME=parsed.compound.url,
-                SEARCHDATA_FORMAT_VERSION=searchdata_format_version,
-                # TODO: whitelist only what matters from doxyfile
-                **state.doxyfile, **state.config)
-
-            output = os.path.join(html_output, parsed.compound.url)
-            with open(output, 'wb') as f:
-                f.write(rendered.encode('utf-8'))
-                # Add back a trailing newline so we don't need to bother with
-                # patching test files to include a trailing newline to make Git
-                # happy. Can't use keep_trailing_newline because that'd add it
-                # also for nested templates :( The rendered file should never
-                # contain a trailing newline on its own.
-                assert not rendered.endswith('\n')
-                f.write(b'\n')
+            write_page('{}.html'.format(parsed.compound.kind), parsed.compound.url, version=parsed.version, compound=parsed.compound)
 
     # Render the top-level macros index from the defines gathered above.
     if 'macros' in index_pages:
         macros.sort(key=lambda m: m.name.lower())
-        index = Empty()
-        index.macros = macros
-        template = env.get_template('macros.html')
-        rendered = template.render(index=index,
-            DOXYGEN_VERSION=None,
-            FILENAME='macros.html',
-            SEARCHDATA_FORMAT_VERSION=searchdata_format_version,
-            **state.doxyfile, **state.config)
-        output = os.path.join(html_output, 'macros.html')
-        with open(output, 'wb') as f:
-            f.write(rendered.encode('utf-8'))
-            assert not rendered.endswith('\n')
-            f.write(b'\n')
+        write_page('macros.html', 'macros.html', index=Empty(macros=macros))
 
     # Empty index page in case no mainpage documentation was provided so
     # there's at least some entrypoint. Doxygen version is not set in this
@@ -4311,23 +4386,7 @@ def run(state: State, *, templates=default_templates, wildcard=default_wildcard,
         compound.name = state.doxyfile['PROJECT_NAME']
         compound.description = ''
         compound.breadcrumb = [(state.doxyfile['PROJECT_NAME'], 'index.html')]
-        template = env.get_template('page.html')
-        rendered = template.render(compound=compound,
-            DOXYGEN_VERSION=None,
-            FILENAME='index.html',
-            SEARCHDATA_FORMAT_VERSION=searchdata_format_version,
-            # TODO: whitelist only what matters from doxyfile
-            **state.doxyfile, **state.config)
-        output = os.path.join(html_output, 'index.html')
-        with open(output, 'wb') as f:
-            f.write(rendered.encode('utf-8'))
-            # Add back a trailing newline so we don't need to bother with
-            # patching test files to include a trailing newline to make Git
-            # happy. Can't use keep_trailing_newline because that'd add it
-            # also for nested templates :( The rendered file should never
-            # contain a trailing newline on its own.
-            assert not rendered.endswith('\n')
-            f.write(b'\n')
+        write_page('page.html', 'index.html', compound=compound)
 
     if not state.config['SEARCH_DISABLED']:
         logging.debug("building search data for {} symbols".format(len(state.search)))
@@ -4406,9 +4465,9 @@ if __name__ == '__main__': # pragma: no cover
 
     if args.config.endswith('.py'):
         name, _ = os.path.splitext(os.path.basename(args.config))
-        module = SourceFileLoader(name, args.config).load_module()
-        if module is not None:
-            config.update((k, v) for k, v in inspect.getmembers(module) if k.isupper())
+        module = ModuleType(name)
+        SourceFileLoader(name, args.config).exec_module(module)
+        config.update((k, v) for k, v in inspect.getmembers(module) if k.isupper())
         doxyfile = os.path.join(os.path.dirname(os.path.abspath(args.config)), config['DOXYFILE'])
     else:
         # Make the Doxyfile path absolute, otherwise everything gets messed up
@@ -4427,4 +4486,4 @@ if __name__ == '__main__': # pragma: no cover
         logging.debug("running Doxygen on {}".format(doxyfile))
         subprocess.run(["doxygen", doxyfile], cwd=os.path.dirname(doxyfile), check=True)
 
-    run(state, templates=os.path.abspath(args.templates), wildcard=args.wildcard, index_pages=args.index_pages, search_merge_subtrees=not args.search_no_subtree_merging, search_add_lookahead_barriers=not args.search_no_lookahead_barriers, search_merge_prefixes=not args.search_no_prefix_merging)
+    run(state, templates=os.path.abspath(args.templates), wildcard=args.wildcard, index_pages=args.index_pages, search_merge_subtrees=not args.search_no_subtree_merging, search_add_lookahead_barriers=not args.search_no_lookahead_barriers, search_merge_prefixes=not args.search_no_prefix_merging, sort_globbed_files=args.sort_globbed_files)

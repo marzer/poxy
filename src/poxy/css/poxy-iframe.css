@@ -8,12 +8,12 @@ iframe.poxy-iframe {
 	border: 0;
 }
 
-/* full-bleed: break out of the centered content column to span the viewport, and fill the height
+/* full-bleed: fill all the space beside the sidebar, and fill the height
    below the navbar (the title still sits above it) */
 iframe.poxy-iframe-full {
-	width: 100vw;
-	margin-left: calc(50% - 50vw);
-	height: calc(100vh - 9.5rem);
+	width: calc(100% + 2 * var(--poxy-article-padding));
+	margin: 0 calc(-1 * var(--poxy-article-padding)) -3rem;
+	height: calc(100vh - 9rem);
 }
 
 /* inline: stay within the content column, framed like a figure (height set per-page, default below) */

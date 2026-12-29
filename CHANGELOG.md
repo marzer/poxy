@@ -1,5 +1,107 @@
 # Changelog
 
+## v1.0.0 - 2026-12-29
+
+- fixed pages being wider than the screen on phones
+- fixed the content moving sideways between pages with and without a scrollbar
+- fixed pages not being navigable with the keyboard
+- fixed various contrast issues in both themes
+- fixed the search showing the help text for some queries without results
+- fixed the theme missing from the 404 page, and when JavaScript was disabled
+- fixed the default theme being saved as the reader's choice
+- fixed lightbox captions of tall images being off-screen
+- fixed SVG images losing their size, alternative text and lightbox
+- fixed tables of contents losing entries when a page skipped a heading level
+- fixed keycap and multi-part emoji
+- fixed Open Graph `meta_tags`
+- fixed incorrect spacing in types and function signatures
+- fixed complex trailing return types being mangled on some doxygen versions
+- fixed concepts missing from groups
+- fixed namespaces being pruned when only their concepts were documented
+- fixed `inline_namespaces` being ignored on the page of the parent namespace
+- fixed links to the values of enums documented on another page
+- fixed the URLs of directory pages depending on the path of the checkout
+- fixed macros in named member groups missing from the Macros page
+- fixed named member groups in `implementation_headers`
+- fixed enums from tagfiles not being highlighted
+- fixed missing and incorrect C++23 feature test macros
+- fixed `macros` not overriding feature test macros
+- fixed builds hanging on code blocks with calls like `glm::vec3(1.0f)`
+- fixed code blocks being moved before the text that introduced them
+- fixed square-bracket tags, tab markers and arrows being replaced in code
+- fixed `<T>` disappearing from text with square-bracket tags
+- fixed `[set_parent_parent_*]` tags being ignored
+- fixed `autolinks` being applied in scripts, comments and SVGs
+- fixed built-in autolinks overriding `autolinks` and links to the project's symbols
+- fixed empty elements (e.g. font icons) being removed
+- fixed missing spaces between adjacent code spans, formulas and links
+- fixed headings and `@par` titles being cut off by `#MACRO` references and markup
+- fixed anchors starting with `md_` being removed
+- fixed duplicate heading anchors in markdown files with the same name
+- fixed code, formulas and diagrams in markdown being modified
+- fixed horizontal rules in markdown being read as headings
+- fixed GitHub-style heading links in markdown
+- fixed lists of links in markdown being removed as a table of contents
+- fixed markdown that was not UTF-8 resulting in an empty page
+- fixed byte order marks breaking changelog titles and blog front matter
+- fixed line breaks in `description` and `aliases`
+- fixed `@` in the titles of custom pages, blogs and tags
+- fixed `main_page` and `changelog` not finding files with names like `Readme.md`
+- fixed `gitlab` not accepting projects in subgroups
+- fixed missing badges for licenses like `GPL-3.0-or-later`
+- fixed an error when `favicon` and `extra_files` named the same file
+- fixed `html` and `xml` being deleted by builds that did not write them, or that had a config error
+- fixed `warnings.enabled = false` not disabling poxy's own warnings
+- fixed warnings losing parameter names and overload candidates
+- fixed some errors from doxygen and m.css not being reported
+- fixed unreadable error messages for invalid configs
+- fixed missing and incorrect documentation for some config options
+- fixed blog excerpts mangling inline code and showing `@ref` and `[TOC]`
+- fixed renamed blog posts reappearing in feeds
+- fixed links to files in the directory of a blog post
+- fixed hidden files being published with blog posts
+- fixed `poxyblog` suggesting to overwrite a different post
+- fixed `--git-tags` failing at random in projects with submodules
+- fixed `--git-tags` modifying `.git/config`
+- fixed `--git-tags` with date tags and floating major version tags
+- fixed `--git-tags` continuing to run after the terminal was closed
+- fixed crashes on program output that was not UTF-8
+- fixed `Ctrl+C` printing a traceback
+- fixed simultaneous builds of the same config interfering with each other
+- fixed poxy failing when another user of the machine had already run it
+- fixed doxygen not running when installed with snap or mise
+- fixed incorrect names of generated pages on macOS
+- fixed empty markdown pages on Windows
+- fixed formulas and `@dotfile` graphs with non-ASCII text on Windows
+- fixed the Windows version of doxygen being used on WSL
+- added a sidebar with the pages, modules, namespaces, classes and concepts of the project
+- added config options `accent`, `community` and `sidebar`
+- added `auto` as a value for `theme`
+- added previews of symbols when hovering over links
+- added filters and previews to the search results
+- added a close button to the search on narrow screens
+- added `Ctrl+K` and `/` as shortcuts for the search
+- added copy buttons to code blocks
+- added a print-friendly layout
+- added definitions and "Used by" lists to concept pages
+- added `requires` clauses to classes and functions
+- added links to concepts in template parameters and constraints
+- added links to cppreference.com for the standard concepts
+- added the C++26 feature test macros
+- added a warning for nested `implementation_headers`
+- redesigned the page layout and themes
+- improved page load times, mostly on large projects
+- changed the anchors of members to their names, e.g. `#push_back`
+- changed the names of the CSS variables available to custom `stylesheets`
+- changed function signatures to use the code font
+- changed the table of contents to be collapsed on narrow screens
+- changed `#include` directives to omit the source directory when `sources.strip_paths` is not set
+- changed the `ignore` options to match paths relative to the config file
+- changed `--git-tags` to use `warnings.treat_as_errors` from the default branch for all versions
+- changed a missing `logo`, unknown names in `navbar` and unterminated blog front matter to be errors
+- deprecated config options `defines`, `code_blocks.string_literals` and `code_blocks.numeric_literals`
+- removed the `Tab` shortcut for the search
+
 ## v0.28.0 - 2026-12-22
 
 - fixes `--git-tags` and `--bug-report` starting a different `poxy` when another one was first on the `PATH`

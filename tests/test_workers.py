@@ -11,10 +11,11 @@ import importlib
 import os
 import subprocess
 import sys
+import zipfile
 
 import pytest
 
-from poxy import git_tags, paths
+from poxy import git_tags, paths, workers
 
 # 'from poxy import main' gives the function of the same name
 poxy_main = importlib.import_module('poxy.main')
@@ -46,7 +47,7 @@ def run_main(monkeypatch):
         ['--theme=light', '--threads', '3'],
         ['--werror', '--drafts'],
         ['--no-werror', '--no-drafts'],
-        ['--nocleanup', '--noassets', '--xml-v2', '--no-site-artefacts', '--keep-original-xml'],
+        ['--nocleanup', '--noassets', '--no-site-artefacts', '--keep-original-xml'],
         ['--dra', '--thr=2'],
     ],
 )
@@ -64,6 +65,38 @@ def test_a_worker_gets_the_options_of_its_parent(run_main, monkeypatch, argv):
     assert actual.pop('worker') is True and expected.pop('worker') is False
     assert actual.pop('config_path').resolve() == expected.pop('config_path').resolve()
     assert actual == expected
+
+
+def test_the_output_of_a_worker_is_decoded_as_utf8(monkeypatch):
+    monkeypatch.setenv('PYTHONIOENCODING', 'cp1252')  # like a redirected stdout on windows
+    script = r'import sys; print("\u65e5\u672c", flush=True); sys.stderr.buffer.write(b"a\xffb")'
+    stdout, stderr = workers.start_worker([sys.executable, '-c', script]).communicate()
+    assert stdout.strip() == '\u65e5\u672c'
+    assert stderr == 'a\ufffdb'
+
+
+def test_bug_report_contains_the_output_of_the_worker(monkeypatch, tmp_path):
+    script = r'import sys; print("\u65e5\u672c"); sys.stderr.buffer.write(b"a\xffb"); sys.exit(3)'
+    monkeypatch.setattr(poxy_main, 'worker_command', lambda *_: [sys.executable, '-c', script])
+    monkeypatch.setattr(paths, 'BUG_REPORT_DIR', tmp_path / 'bug_report')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(sys, 'argv', ['poxy', '--bug-report'])
+    poxy_main.main(invoker=False)
+    with zipfile.ZipFile(tmp_path / 'poxy_bug_report.zip') as file:
+        assert file.read('poxy_bug_report/stdout.txt').decode() == '\u65e5\u672c\n'
+        assert file.read('poxy_bug_report/stderr.txt').decode() == 'a\ufffdb'
+        assert 'returncode: 3\n' in file.read('poxy_bug_report/metadata.txt').decode()
+
+
+def test_ctrl_c_exits_without_a_traceback(monkeypatch, capsys):
+    def interrupt():
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(poxy_main.colorama, 'init', lambda: None)
+    with pytest.raises(SystemExit) as excinfo:
+        poxy_main._invoker(interrupt)
+    assert excinfo.value.code == 130
+    assert capsys.readouterr().err == ''
 
 
 def test_the_package_runs_by_path(tmp_path):

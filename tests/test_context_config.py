@@ -13,19 +13,20 @@ __read_config is refactored.
 """
 
 import datetime
+import os
 import re
 import shutil
 from pathlib import Path
 
 import pytest
-from utils import doxygen_available, make_context
+from utils import make_context
 
-from poxy.project import Context, cached_tagfile_path
+from poxy import doxygen
+from poxy.config import find_config
+from poxy.defaults import Defaults
+from poxy.project import cached_tagfile_path
 from poxy.schemas import SchemaError
-from poxy.utils import Error
-
-# no doxygen is run, but Context resolves the binary while building itself
-pytestmark = pytest.mark.skipif(not doxygen_available(), reason='doxygen not found on PATH')
+from poxy.utils import Error, WarningTreatedAsError
 
 RICH_TOML = """
 name = 'Rich'
@@ -116,23 +117,7 @@ def ctx(tmp_path_factory):
     (d / 'api.html').write_text('<h1>api</h1>\n')
     (d / 'CHANGELOG.md').write_text('# Changes\n')
     (d / 'readme.md').write_text('# Home\n')
-    (d / 'poxy.toml').write_text(RICH_TOML)
-    return Context(
-        config_path=d / 'poxy.toml',
-        output_dir=d,
-        output_html=True,
-        output_xml=False,
-        threads=1,
-        cleanup=False,
-        verbose=False,
-        logger=None,
-        html_include=None,
-        html_exclude=None,
-        treat_warnings_as_errors=False,
-        theme=None,  # take theme from config
-        copy_assets=False,
-        temp_dir=d / 'temp',
-    )
+    return make_context(d, RICH_TOML)
 
 
 def test_metadata(ctx):
@@ -296,6 +281,234 @@ def test_a_string_option_with_the_wrong_type_is_named(tmp_path, option):
         make_context(tmp_path, f'{option} = 5\n')
 
 
+@pytest.mark.parametrize(
+    'config,message',
+    [
+        ("theme = 'blue'", "theme: expected 'auto', 'dark', 'light' or 'custom'"),
+        ("sidebar = 'x'", "sidebar: 'x' should be instance of 'bool'"),
+        ('main_page = 5', 'main_page: expected string or boolean'),
+        ("license = ['a', 'b', 'c']", 'license: expected string or array of 2 strings'),
+        ("[blog]\ndir = ''", 'blog.dir: value cannot be blank'),
+        ("[blog]\nid = 'my blog'", "blog.id: expected letters, digits, '_', '-' and '.' only"),
+        ("[macros]\n'A' = 1.5", 'macros.A: expected string, integer or boolean'),
+        ("[implementation_headers]\n'a.h' = 5", 'implementation_headers.a.h: expected string or array of strings'),
+        ("[pages.x]\nlayout = 'wide'", "pages.x.layout: expected 'full' or 'inline'"),
+        ("[[post]]\ncommands = 'x'", "post.commands: 'x' should be instance of 'list'"),
+        ('[[post]]\ncommands = [5]', 'post.commands: expected string'),
+        ("[[post]]\ncommands = ['']", 'post.commands: value cannot be blank'),
+        ("[[post]]\ncommands = ['x']\ntimeout = 'y'", 'post.timeout: expected integer or float'),
+    ],
+)
+def test_a_schema_error_is_one_line_that_names_the_option(tmp_path, config, message):
+    with pytest.raises(SchemaError) as err:
+        make_context(tmp_path, config + '\n')
+    assert str(err.value) == message
+
+
+@pytest.mark.parametrize('table', ['sources', 'images', 'examples'])
+@pytest.mark.parametrize('option', ['paths', 'recursive_paths'])
+def test_a_missing_input_names_its_option(tmp_path, table, option):
+    with pytest.raises(Error, match=rf'^{table}\.{option}: .*missing.* did not exist'):
+        make_context(tmp_path, f"[{table}]\n{option} = 'missing'\n")
+
+
+@pytest.mark.parametrize(
+    'option', ['logo', 'favicon', 'stylesheets', 'scripts', 'extra_files', 'main_page', 'changelog']
+)
+def test_a_missing_asset_names_its_option(tmp_path, option):
+    with pytest.raises(Error, match=rf'^{option}: .*missing\.x did not exist or was not a file'):
+        make_context(tmp_path, f"{option} = 'missing.x'\n")
+
+
+@pytest.mark.parametrize('favicon', ["favicon = 'favicon.ico'\n", ''])
+def test_a_file_can_be_named_by_two_options(tmp_path, favicon):
+    (tmp_path / 'favicon.ico').write_bytes(b'x')
+    ctx = make_context(tmp_path, f"{favicon}extra_files = ['favicon.ico']\n")
+    assert ctx.extra_files == {'favicon.ico': tmp_path / 'favicon.ico'}
+
+
+def test_two_files_with_the_same_name_are_an_error(tmp_path):
+    for dir in ('a', 'b'):
+        (tmp_path / dir).mkdir()
+        (tmp_path / dir / 'x.css').write_text('')
+    with pytest.raises(Error, match=r'Multiple files with the name x\.css'):
+        make_context(tmp_path, "extra_files = ['a/x.css', 'b/x.css']\n")
+
+
+@pytest.mark.parametrize('path', ['project', 'project/docs', 'project/docs/poxy.toml'])
+def test_find_config(tmp_path, path):
+    config = tmp_path / 'project/docs/poxy.toml'
+    config.parent.mkdir(parents=True)
+    config.write_text('')
+    assert find_config(tmp_path / path) == config
+
+
+@pytest.mark.parametrize('path,message', [('missing', 'did not exist'), ('.', 'no poxy.toml found in')])
+def test_find_config_reports_the_problem(tmp_path, path, message):
+    with pytest.raises(Error, match=message):
+        find_config(tmp_path / path)
+
+
+def test_output_directories_of_one_config_have_different_temp_dirs(tmp_path):
+    contexts = [make_context(tmp_path, output_dir=tmp_path / dir, temp_dir=None) for dir in ('a', 'b')]
+    for ctx in contexts:
+        ctx.temp_pages_dir.rmdir()
+        ctx.temp_dir.rmdir()
+    assert contexts[0].temp_dir != contexts[1].temp_dir
+
+
+@pytest.mark.parametrize('html,xml', [(True, False), (False, True), (True, True)])
+def test_only_the_output_of_this_build_is_deleted(tmp_path, html, xml):
+    for dir in ('html', 'xml'):
+        (tmp_path / dir).mkdir()
+    ctx = make_context(tmp_path, "[sources]\nrecursive_paths = '.'\n", output_html=html, output_xml=xml)
+    ctx.delete_previous_output()
+    assert (tmp_path / 'html').exists() is not html
+    assert (tmp_path / 'xml').exists() is not xml
+    assert all(path.exists() for path in ctx.sources.paths)
+
+
+def test_reading_the_config_does_not_delete_the_output(tmp_path):
+    (tmp_path / 'html').mkdir()
+    with pytest.raises(Error):
+        make_context(tmp_path, 'nmae = 5\n')
+    assert (tmp_path / 'html').exists()
+
+
+@pytest.mark.parametrize(
+    'ignore,expected', [('dir', {'.', 'a', 'a/b'}), ('^a/', {'.', 'a', 'dir'}), ('/b$', {'.', 'a', 'dir'})]
+)
+def test_ignore_matches_the_path_relative_to_the_config_file(tmp_path, ignore, expected):
+    root = tmp_path / 'parent_dir'
+    for dir in ('a/b', 'dir'):
+        (root / dir).mkdir(parents=True)
+    ctx = make_context(root, f"[images]\nrecursive_paths = '.'\nignore = '{ignore}'\n", temp_dir=tmp_path / 'temp')
+    assert {path.relative_to(root).as_posix() for path in ctx.images.paths} == expected
+
+
+def test_ignore_does_not_apply_to_generated_pages(tmp_path):
+    write_post(tmp_path)
+    ctx = make_context(tmp_path, "[sources]\npaths = '.'\nignore = ''\n[images]\nignore = 'blog'\n")
+    assert ctx.temp_pages_dir / 'poxy_blog_index.dox' in ctx.sources.paths
+    assert tmp_path / 'blog' in ctx.images.paths
+
+
+@pytest.mark.parametrize(
+    'cpp,expected',
+    [(11, '201103L'), (14, '201402L'), (17, '201703L'), (20, '202002L'), (23, '202302L'), (26, '202611L')],
+)
+def test_the_value_of_cplusplus(tmp_path, cpp, expected):
+    assert make_context(tmp_path, f'cpp = {cpp}\n').macros['__cplusplus'] == expected
+
+
+@pytest.mark.parametrize('table', ['macros', 'defines'])
+def test_a_macro_of_the_user_replaces_a_built_in_one(tmp_path, table):
+    config = f"cpp = 20\n[{table}]\n__cplusplus = '1L'\n__cpp_concepts = true\n"
+    ctx = make_context(tmp_path, config)
+    assert (ctx.macros['__cplusplus'], ctx.macros['__cpp_concepts']) == ('1L', 'true')
+
+
+def test_the_autolinks_of_the_user_are_first(tmp_path):
+    ctx = make_context(tmp_path, "[autolinks]\n'X' = 'x.html'\n'Containers?' = 'y.html'\n")
+    assert ctx.autolinks[:2] == (('Containers?', 'y.html'), ('X', 'x.html'))
+    assert set(ctx.autolinks[2:]) == set(Defaults.autolinks.items())
+
+
+@pytest.mark.parametrize(
+    'license,badge',
+    [
+        ('GPL-3.0', 'gpl_3'),
+        ('GPL-3.0-or-later', 'gpl_3'),
+        ('GPL-2.0+', 'gpl_2'),
+        ('LGPL-2.1-only', 'lgpl_2_1'),
+        ('MIT', 'mit'),
+    ],
+)
+def test_license_badge(tmp_path, license, badge):
+    ctx = make_context(tmp_path, f"license = '{license}'\n")
+    assert (license, f'poxy/poxy-badge-license-{badge}.svg', '') in ctx.badges
+
+
+@pytest.mark.parametrize('enabled', [True, False])
+def test_disabled_warnings_are_neither_shown_nor_errors(tmp_path, enabled):
+    log = []
+    config = f'main_page = true\n[warnings]\nenabled = {str(enabled).lower()}\n'
+    (tmp_path / '.git').mkdir()
+    make_context(tmp_path, config, logger=log.append)
+    assert any('main_page' in line for line in log) is enabled
+    if enabled:
+        with pytest.raises(WarningTreatedAsError):
+            make_context(tmp_path, config, treat_warnings_as_errors=True)
+    else:
+        make_context(tmp_path, config, treat_warnings_as_errors=True)
+
+
+@pytest.mark.parametrize(
+    'option,file,expected',
+    [
+        ('main_page', 'Readme.md', True),
+        ('main_page', 'README.TXT', True),
+        ('changelog', 'ChangeLog', True),
+        ('changelog', 'Changes.rst', False),
+    ],
+)
+def test_the_case_of_a_known_page_does_not_matter(tmp_path, option, file, expected):
+    (tmp_path / '.git').mkdir()
+    (tmp_path / file).write_text('# X\n')
+    ctx = make_context(tmp_path, f'{option} = true\n')
+    assert ctx.source_excludes == ({tmp_path / file} if expected else set())
+
+
+def test_excluded_sources_have_no_parent_references(tmp_path):
+    draft = write_post(tmp_path, front_matter='+++\ndraft = true\n+++\n\n')
+    (tmp_path / 'README.md').write_text('# X\n')
+    (tmp_path / 'docs').mkdir()
+    config = "main_page = '../README.md'\n[blog]\ndir = '../blog'\n"
+    assert make_context(tmp_path / 'docs', config).source_excludes == {tmp_path / 'README.md', draft}
+
+
+def test_the_titles_of_generated_pages_have_no_doxygen_commands(tmp_path):
+    write_post(tmp_path, front_matter='+++\ntags = ["@todo"]\n+++\n\n')
+    config = "[blog]\ntitle = 'News @home'\n[pages.talks]\ntitle = 'Talks @CppCon'\nurl = 'https://a.b'\n"
+    ctx = make_context(tmp_path, config)
+    pages = [path.read_text(encoding='utf-8') for path in sorted(ctx.temp_pages_dir.iterdir())]
+    assert len(pages) == 5
+    for page in pages:
+        assert page.startswith('/// @page ')
+        assert '@' not in page.splitlines()[0].removeprefix('/// @page ')
+
+
+def test_an_iframe_page_is_one_comment(tmp_path):
+    ctx = make_context(tmp_path, '[pages.x]\ntitle = "*/ a\\nb"\nurl = "https://a.b/*/"\n')
+    lines = (ctx.temp_pages_dir / 'poxy_page_x.dox').read_text(encoding='utf-8').splitlines()
+    assert lines[0] == '/// @page x */ a b'
+    assert all(line.startswith('///') for line in lines)
+
+
+@pytest.mark.parametrize(
+    'config,expected',
+    [
+        ("navbar = ['annotated', 'modules', 'classes']\n", ('groups', 'classes', 'theme')),
+        ("navbar = ['repository', 'files']\ngithub = 'a/b'\n", ('repo', 'files', 'theme')),
+        ("navbar = ['gitlab', 'github', 'files']\ngithub = 'a/b'\n", ('repo', 'files', 'theme')),
+        ("navbar = ['fund', 'twitter', 'version', 'gitlab', 'files']\n", ('files', 'theme')),
+        ("navbar = ['theme', 'default']\n", ('theme', *Defaults.navbar)),
+        ("navbar = 'all'\ntwitter = 'x'\n", ('pages', *Defaults.navbar, 'theme', 'twitter')),
+        ('navbar = []\n', ('theme',)),
+        ("navbar = ['community', 'files']\n", ('files', 'theme')),
+        ("navbar = ['files']\ncommunity = 'https://discord.gg/x'\n", ('files', 'community', 'theme')),
+        ("navbar = ['community', 'files']\ncommunity = ['https://a.b']\n", ('community', 'files', 'theme')),
+    ],
+)
+def test_navbar(tmp_path, config, expected):
+    assert make_context(tmp_path, config).navbar == expected
+
+
+def test_a_community_that_is_not_a_uri_is_an_error(tmp_path):
+    with pytest.raises(Error, match="community: 'discord.gg/x' is not a URI"):
+        make_context(tmp_path, "community = ['https://a.b', 'discord.gg/x']\n")
+
+
 def test_two_pages_with_the_same_id_are_an_error(tmp_path):
     with pytest.raises(Error, match=r"'My Page'.*'my-page'.*my_page"):
         make_context(tmp_path, "[pages]\n'My Page' = { url = 'https://a.b' }\n'my-page' = { url = 'https://c.d' }\n")
@@ -336,7 +549,8 @@ def test_a_failed_context_deletes_its_temp_dir(tmp_path):
     assert not (tmp_path / 'temp').exists()
 
 
-def test_verbose_output_shows_the_configured_values(tmp_path):
+def test_verbose_output_shows_the_configured_values(tmp_path, monkeypatch):
+    monkeypatch.setattr(doxygen, 'path', lambda: Path('doxygen'))
     log = []
     config = "twitter = 'tweeter'\nsponsor = 'https://sponsor.me'\n[warnings]\nundocumented = true\n"
     make_context(tmp_path, config, verbose=True, logger=log.append)
@@ -428,3 +642,69 @@ def test_generated_pages_are_named_individually_in_the_sources(tmp_path):
     generated = sorted(f for f in ctx.temp_pages_dir.iterdir() if f.is_file())
     assert [f.name for f in generated] == ['poxy_blog_blog_2026_01_15_hello.dox', 'poxy_blog_index.dox']
     assert set(generated) <= set(ctx.sources.paths)
+
+
+def test_theme_can_follow_the_system(tmp_path):
+    assert make_context(tmp_path, "theme = 'auto'\n").theme == 'auto'
+
+
+def test_accent_is_the_default_unless_configured(tmp_path):
+    ctx = make_context(tmp_path)
+    assert ctx.accent is None
+    assert ctx.accent_style == ''
+
+
+def test_accent_sets_the_chroma_and_the_hue(tmp_path):
+    ctx = make_context(tmp_path, "accent = '#5b9dd9'\n")
+    assert ctx.accent_style == '<style>:root { --poxy-accent-chroma: 0.112; --poxy-accent-hue: 247.6; }</style>\n'
+
+
+@pytest.mark.parametrize('value', ['red', '#12', '#gggggg', 'rgb(1, 2, 3)'])
+def test_accent_rejects_other_notations(tmp_path, value):
+    with pytest.raises(Error, match='accent'):
+        make_context(tmp_path, f"accent = '{value}'\n")
+
+
+@pytest.mark.parametrize('config,expected', [('', True), ('sidebar = true\n', True), ('sidebar = false\n', False)])
+def test_sidebar(tmp_path, config, expected):
+    assert make_context(tmp_path, config).sidebar is expected
+
+
+@pytest.mark.parametrize(
+    'sources,expected',
+    [
+        ("recursive_paths = 'include'\npaths = ['docs', 'src/a.h']", ['include', 'docs', 'src']),
+        ("recursive_paths = 'include'\nstrip_paths = '.'", []),
+        ("recursive_paths = 'include'\nstrip_paths = []", []),
+    ],
+)
+def test_the_source_directories_are_stripped_from_includes_by_default(tmp_path, sources, expected):
+    for dir in ('include/lib', 'docs', 'src'):
+        (tmp_path / dir).mkdir(parents=True)
+    (tmp_path / 'src' / 'a.h').write_text('#pragma once\n', encoding='utf-8')
+    ctx = make_context(tmp_path, f'[sources]\n{sources}\n')
+    assert sorted(ctx.sources.include_roots) == sorted(f'{(tmp_path / path).as_posix()}/' for path in expected)
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='symlinks need administrator rights')
+def test_the_temp_directory_has_no_symlinks(tmp_path):
+    (tmp_path / 'real').mkdir()
+    (tmp_path / 'link').symlink_to(tmp_path / 'real')
+    assert make_context(tmp_path, temp_dir=tmp_path / 'link' / 'temp').temp_dir == tmp_path / 'real' / 'temp'
+
+
+@pytest.mark.parametrize(
+    'config,option',
+    [
+        ("[code_blocks]\nstring_literals = 'sv'\n", 'code_blocks.string_literals'),
+        ("[code_blocks]\nnumeric_literals = ['_m', '_s']\n", 'code_blocks.numeric_literals'),
+        ("[defines]\n'X' = 1\n", 'defines'),
+        ("[macros]\n'X' = 1\n[code_blocks]\nmacros = 'Y'\n", None),
+    ],
+)
+def test_deprecated_options_give_a_warning_that_is_never_an_error(tmp_path, config, option):
+    log = []
+    make_context(tmp_path, config, logger=log.append, treat_warnings_as_errors=True)
+    warnings = [line for line in log if 'this option is deprecated' in line]
+    assert len(warnings) == (option is not None)
+    assert all(f'{option}: ' in line for line in warnings)

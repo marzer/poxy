@@ -27,6 +27,7 @@ from poxy.utils import Error, WarningTreatedAsError
 poxy_main = importlib.import_module('poxy.main')
 
 CONFIG = "name = 'x'\n[sources]\npaths = ['src']\n"
+WERROR = '[warnings]\ntreat_as_errors = true\n'
 HEADER = '#pragma once\n\n/// @brief A widget.\nstruct widget { int v; };\n'
 
 # writes a page that lists the files next to the config, and a page for each .h file
@@ -62,6 +63,11 @@ for kind in ('html', 'xml'):
         for file in root.rglob('*.h'):
             (out / (file.stem + '.html')).write_text(nav + file.read_text())
 '''
+
+
+@pytest.fixture(autouse=True)
+def _no_user_git_config(monkeypatch):
+    monkeypatch.setenv('GIT_CONFIG_GLOBAL', os.devnull)
 
 
 def git(cwd, *args) -> str:
@@ -170,6 +176,18 @@ def test_filter_versions(squash, min_version, expected):
     tags = ('v3.0.1', 'v3.0.0', 'v2.1.1', 'v2.1.0', 'v2.0.0')
     versions = [git_tags.Version('main'), *[git_tags.Version(t, git_tags.parse_version(t)) for t in tags]]
     assert ' '.join([v.name for v in git_tags.filter_versions(versions, squash, min_version)]) == expected
+
+
+@pytest.mark.parametrize('min_version, expected', [('20240101', 'main 20240116.2'), ('20250101', 'main')])
+def test_min_version_never_removes_the_default_branch(min_version, expected):
+    versions = [git_tags.Version('main'), git_tags.Version('20240116.2', (20240116, 2, 0, 0))]
+    assert ' '.join([v.name for v in git_tags.filter_versions(versions, True, min_version)]) == expected
+
+
+def test_a_floating_tag_does_not_replace_a_release(project):
+    for tag in ('v1.1.0', 'v1'):
+        git(project.origin, 'tag', tag)
+    assert [v.name for v in git_tags.find_versions(project.origin, True, None)] == ['main', 'v1.1.0', 'v1.0.0']
 
 
 @pytest.mark.parametrize('min_version', ['x', '-0', '-1.0', ''])
@@ -329,6 +347,47 @@ def test_a_failure_of_a_tag_is_a_warning(project, capfd):
     with pytest.raises(WarningTreatedAsError, match='v1.1.0'):
         project.run('--werror')
 
+    commit(project.origin, {'poxy.toml': CONFIG + WERROR})
+    with pytest.raises(WarningTreatedAsError, match='v1.1.0'):
+        project.run()
+
+
+@pytest.mark.parametrize(
+    'head, tag, args, expected',
+    [
+        ('', WERROR, [], '--no-werror'),
+        (WERROR.replace('true', 'false'), WERROR, [], '--no-werror'),
+        (WERROR, '', [], '--werror'),
+        (WERROR, WERROR, ['--no-werror'], '--no-werror'),
+        ('', '', ['--werror'], '--werror'),
+    ],
+)
+def test_the_config_of_head_decides_if_warnings_are_errors(project, head, tag, args, expected):
+    commit(project.origin, {'poxy.toml': CONFIG + tag}, 'v1.1.0')
+    commit(project.origin, {'poxy.toml': CONFIG + head})
+    project.make_clone()
+    project.run(*args)
+    for version in ('', 'v1.1.0', 'v1.0.0'):
+        assert expected in project.page(version=version).splitlines()
+
+
+@pytest.mark.parametrize('config', ['name = ', 'warnings = 1', '[warnings]\ntreat_as_errors = []'])
+def test_the_worker_reports_an_invalid_config(project, config):
+    commit(project.origin, {'poxy.toml': config + '\n# fail'})
+    project.make_clone()
+    with pytest.raises(Error, match='main.*code 3'):
+        project.run()
+
+
+def test_the_other_options_come_from_the_config_of_each_version(project):
+    options = 'theme = "dark"\n[blog]\ndrafts = true\n'
+    commit(project.origin, {'poxy.toml': options}, 'v1.1.0')
+    commit(project.origin, {'poxy.toml': CONFIG})
+    project.make_clone()
+    project.run()
+    for version in ('', 'v1.1.0'):
+        assert not re.search('--(no-)?drafts|--theme', project.page(version=version))
+
 
 @pytest.mark.parametrize('threads, expected', [(0, 4), (2, 1), (1, 1)])
 def test_threads_are_divided_between_the_versions(project, monkeypatch, threads, expected):
@@ -360,11 +419,46 @@ def test_no_output(project):
     assert not list(project.output_dir.iterdir())
 
 
-def test_submodules_are_at_the_commit_of_the_version(project, monkeypatch):
+@pytest.fixture
+def allow_local_submodules(monkeypatch):
     # git does not clone a submodule from a local path unless this is set
     monkeypatch.setenv('GIT_CONFIG_COUNT', '1')
     monkeypatch.setenv('GIT_CONFIG_KEY_0', 'protocol.file.allow')
     monkeypatch.setenv('GIT_CONFIG_VALUE_0', 'always')
+
+
+@pytest.mark.usefixtures('allow_local_submodules')
+@pytest.mark.parametrize('clone_all', [True, False])
+def test_submodules_that_only_old_versions_have(project, clone_all):
+    for name in ('nested', 'lib', 'old'):
+        repo = project.root / name
+        repo.mkdir()
+        git(repo, 'init', '-q')
+        commit(repo, {f'{name}.h': ''})
+    git(project.root / 'lib', 'submodule', 'add', '-q', project.root / 'nested', 'nested')
+    commit(project.root / 'lib', {})
+    git(project.origin, 'submodule', 'add', '-q', project.root / 'lib', 'lib')
+    git(project.origin, 'submodule', 'add', '-q', '../old', 'old')
+    for minor in range(1, 7):
+        commit(project.origin, {}, f'v1.{minor}.0')
+    commit(project.origin, {}, remove=['old'])
+    if clone_all:
+        git(project.root, 'clone', '-q', '--recurse-submodules', project.origin, project.clone)
+    else:
+        project.make_clone()
+        git(project.clone, 'submodule', 'update', '-q', '--init')
+    config = (project.clone / '.git/config').read_bytes()
+
+    project.run()
+    assert project.built() == ['.', *[f'v1.{minor}.0' for minor in range(7)]]
+    for minor in range(1, 7):
+        page = project.page(version=f'v1.{minor}.0')
+        assert 'old/old.h' in page and 'lib/lib.h' in page and 'lib/nested/nested.h' in page
+    assert (project.clone / '.git/config').read_bytes() == config
+
+
+@pytest.mark.usefixtures('allow_local_submodules')
+def test_submodules_are_at_the_commit_of_the_version(project):
     lib = project.root / 'lib'
     lib.mkdir()
     git(lib, 'init', '-q')
@@ -399,7 +493,13 @@ def test_worktrees_left_by_a_killed_run_are_removed(project):
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='needs posix signals')
-def test_sigterm_stops_the_workers(project):
+@pytest.mark.parametrize('name', ['SIGTERM', 'SIGHUP'])
+def test_a_signal_stops_the_workers(project, name):
+    number = getattr(signal, name)
+    previous = signal.getsignal(number)
+    if previous == signal.SIG_IGN:
+        pytest.skip('the parent of the tests ignores this signal')
+
     commit(project.origin, {'poxy.toml': CONFIG + '# hang'})
     project.make_clone()
     pid_file = project.output_dir / 'child.pid'
@@ -412,14 +512,14 @@ def test_sigterm_stops_the_workers(project):
             time.sleep(0.02)
         pids.append(int(pid_file.read_text()))
         kill_times.append(time.monotonic())
-        os.kill(os.getpid(), signal.SIGTERM)
+        os.kill(os.getpid(), number)
 
-    previous = signal.getsignal(signal.SIGTERM)
     threading.Thread(target=kill_self, daemon=True).start()
-    with pytest.raises(SystemExit):
+    with pytest.raises(SystemExit) as excinfo:
         project.run()
+    assert excinfo.value.code == 128 + number
     assert time.monotonic() - kill_times[0] < 20  # the child of the worker sleeps for 60 seconds
-    assert signal.getsignal(signal.SIGTERM) == previous
+    assert signal.getsignal(number) == previous
 
     def is_running(pid) -> bool:
         state = subprocess.run(['ps', '-o', 'stat=', '-p', str(pid)], capture_output=True, encoding='utf-8').stdout
