@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.1.0 - 2027-01-01
+
+- fixed links to documented symbols having brighter underlines than other links
+- fixed links in code being bold
+- fixed links to files in the repository on the `main_page` and `changelog`
+- fixed links to the project's own documentation opening in a new tab
+- fixed `[@user]` links in markdown losing their names
+- fixed adjacent links like `[a] [b]` in markdown becoming one link
+- fixed missing syntax highlighting for some languages in markdown code fences
+- added command-line option `--launch`
+- added `banner` and `redirects` config options
+- added support for a banner and badges at the top of a `main_page` written for GitHub
+- added the title of the page to the header when it scrolls out of view
+- changed lists of `@subpage` links to look like the index pages
+
 ## v1.0.0 - 2026-12-29
 
 - fixed pages being wider than the screen on phones

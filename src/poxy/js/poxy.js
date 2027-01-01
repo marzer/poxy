@@ -78,6 +78,20 @@ function initialize_theme(default_theme)
 	window.addEventListener('afterprint', update);
 }
 
+/* ---- redirects --------------------------------------------------------------------------------------------------- */
+
+function redirect_old_anchors(targets)
+{
+	const redirect = function()
+	{
+		const anchor = window.location.hash.slice(1);
+		if (Object.hasOwn(targets, anchor))
+			window.location.replace(targets[anchor]);
+	};
+	redirect();
+	window.addEventListener('hashchange', redirect);
+}
+
 /* ---- helpers ----------------------------------------------------------------------------------------------------- */
 
 function make_element(tag, attributes, ...children)

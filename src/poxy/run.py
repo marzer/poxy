@@ -286,6 +286,22 @@ def write_blog_alias_stubs(context: Context):
             write_text(path, blog.render_alias_stub(rf'{post["id"]}.html', post[r'title']))
 
 
+def write_redirects(context: Context):
+    """Checks the 'redirects' option, and writes the old pages. The Redirects fixer handles the old anchors."""
+    for old, new in context.redirects.items():
+        target = new.partition(r'#')[0]
+        if not is_uri(new) and not Path(context.html_dir, target).is_file():
+            raise Error(rf'redirects: "{old}" would redirect to a missing {target}')
+        page, _, anchor = old.partition(r'#')
+        path = Path(context.html_dir, page)
+        if anchor and not path.is_file():
+            raise Error(rf'redirects: there is no page for "{old}"')
+        if not anchor:
+            if path.exists():
+                raise Error(rf'redirects: "{old}" would overwrite {path}')
+            write_text(path, blog.render_alias_stub(new, new))
+
+
 def write_site_artefacts(context: Context):
     """Emits feed.xml, sitemap.xml and 404.html.
 
@@ -312,7 +328,7 @@ def write_site_artefacts(context: Context):
         if context.sitemap:
             excluded = {rf'{a}.html' for p in context.blog_posts for a in p[r'aliases']}
             excluded |= {rf'{p["id"]}.html' for p in context.blog_posts if p[r'draft']}
-            excluded.add(r'404.html')
+            excluded |= {r'404.html', *context.redirects}
             pages = [f.name for f in get_all_files(context.html_dir, any=r'*.html', recursive=False)]
             pages = [p for p in pages if p not in excluded]
             write_text(Path(context.html_dir, r'sitemap.xml'), blog.render_sitemap(context.site_url, pages, published))
@@ -469,6 +485,7 @@ def run(
                 copy_file(context.tagfile_path, context.html_dir, logger=context.verbose_logger)
 
             write_blog_alias_stubs(context)
+            write_redirects(context)
             write_site_artefacts(context)
 
             # post-process html files

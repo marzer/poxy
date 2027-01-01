@@ -9,12 +9,14 @@ before Doxygen runs.
 """
 
 import collections
+import html
+import os
 import sys
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 from lxml import etree
 
-from .. import dox, doxygen, mdfilter, paths
+from .. import dox, doxygen, mdfilter, paths, readme
 from ..project import Context
 from ..utils import *
 
@@ -148,17 +150,21 @@ DOXYGEN_DEFAULTS = (
 )
 
 
-def find_ambiguous_markdown_stems(context: Context) -> list:
-    """The slugs of the stems that more than one markdown input has. See mdfilter.label_prefix()."""
+def find_markdown_inputs(context: Context) -> set:
     files = set()
     for path in context.sources.paths:
         files.update(get_all_files(path, any=context.sources.patterns) if path.is_dir() else (path,))
     files -= {path.resolve() for path in context.source_excludes}
-    stems = collections.Counter(
-        mdfilter.slugify(file.stem)
+    return {
+        file
         for file in files
         if file.suffix.lower() in (r'.md', r'.markdown') and file.name not in AI_INSTRUCTION_FILES
-    )
+    }
+
+
+def find_ambiguous_markdown_stems(context: Context) -> list:
+    """The slugs of the stems that more than one markdown input has. See mdfilter.label_prefix()."""
+    stems = collections.Counter(mdfilter.slugify(file.stem) for file in find_markdown_inputs(context))
     return sorted(stem for stem, count in stems.items() if stem and count > 1)
 
 
@@ -300,6 +306,49 @@ def link_repo_references(text: str, repo) -> str:
     return mdfilter.sub_outside_code(pattern, link, text)
 
 
+def resolve_relative_links(text: str, context: Context, page: Path) -> str:
+    """Changes the links that are relative to a page of the repository. They go to the page that documents the file,
+    or to the file on the website of the repository."""
+    root = next((dir for dir in page.parents if (dir / r'.git').exists()), None)
+    inputs = find_markdown_inputs(context)
+
+    def resolve(path: str, suffix: str) -> typing.Optional[str]:
+        file = Path(page.parent, unquote(path)).resolve()
+        if file in inputs and not re.search(r'[\s()]', str(file)):
+            return file.as_posix()  # doxygen does not resolve one that has an anchor
+        if not context.repo or root is None or not file.exists() or not file.is_relative_to(root.resolve()):
+            return None
+        return context.repo.make_file_uri(file.relative_to(root.resolve()), file.is_dir()) + suffix
+
+    return readme.sub_relative_links(resolve, text)
+
+
+def read_page_header(text: str, context: Context, page: Path) -> str:
+    """Replaces the images at the top of the main page with a banner. The badges go in the context."""
+    header = readme.read_header(text)
+    if header is None:
+        return text
+
+    images = []
+    for image in (header.banner, *header.badges):
+        if image is not None and not is_uri(image.src):
+            file = Path(os.path.abspath(page.parent / unquote(image.src)))
+            if not file.is_file():
+                return text
+            image = image._replace(src=context.add_page_image(r'main_page', file))
+        images.append(image)
+
+    banner, *badges = images
+    if badges:
+        context.badges = tuple(badges)
+        context.has_main_page_badges = True
+    out = rf'# {header.title or context.name}'
+    if banner is not None:
+        src, alt = (html.escape(s, quote=True) for s in (banner.src, banner.alt))
+        out += f'\n\n@htmlonly<img class="m-image" src="{src}" alt="{alt}" />@endhtmlonly'
+    return f'{out}\n\n{header.body}'
+
+
 def preprocess_temp_pages(context: Context):
     assert context is not None
     assert isinstance(context, Context)
@@ -321,9 +370,13 @@ def preprocess_temp_pages(context: Context):
         if not is_utf8:
             context.warning(rf'{attr_name}: the file is not valid utf-8')
         text = mdfilter.sub_outside_code(r'(?m)^<br[ \t]*/?><br[ \t]*/?>\n{1,2}', r'', text.strip())
-        # NB the main page stays markdown, so mdfilter still applies the other passes to it
+        source = context.temp_page_sources[path]
+        text = resolve_relative_links(text, context, source)
 
-        if attr_name == 'changelog':
+        # NB the main page stays markdown, so mdfilter still applies the other passes to it
+        if attr_name == 'main_page':
+            text = read_page_header(text, context, source)
+        else:
             if context.repo:
                 text = link_repo_references(text, context.repo)
             text = dox.markdown_to_dox(text, r'poxy_changelog', r'Changelog', toc=True, has_commands=False)

@@ -255,6 +255,17 @@ def test_head_is_built_in_place_and_tags_are_not(project):
     assert git(project.clone, 'status', '--short').split() == ['M', 'src/w.h', '??', 'src/untracked.h']
 
 
+def test_launch_opens_the_root_of_the_site_once(project, monkeypatch):
+    opened = []
+    monkeypatch.setattr(poxy_main, 'open_in_browser', opened.append)
+    project.make_clone()
+    project.run('--launch')
+    assert opened == [project.output_dir / 'html' / 'index.html']
+    assert project.built() == ['.', 'v1.0.0']
+    for version in project.built():
+        assert '--launch' not in project.page(version=version)
+
+
 def test_head_is_the_default_branch_when_another_is_checked_out(project):
     project.make_clone()
     commit(project.origin, {'poxy.toml': CONFIG + '# new main', 'src/new.h': ''})

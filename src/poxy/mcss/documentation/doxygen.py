@@ -61,8 +61,9 @@ from importlib.machinery import SourceFileLoader
 from jinja2 import Environment, FileSystemLoader
 from pygments import highlight
 from pygments.formatters import HtmlFormatter
-from pygments.lexers import TextLexer, BashSessionLexer, get_lexer_by_name, find_lexer_class_for_filename
+from pygments.lexers import TextLexer, BashSessionLexer, get_lexer_by_name, find_lexer_class_by_name, find_lexer_class_for_filename
 from pygments.token import Token
+from pygments.util import ClassNotFound
 
 from _search import CssClass, ResultFlag, ResultMap, Trie, Serializer, serialize_search_data, base85encode_search_data, search_filename, searchdata_filename, searchdata_filename_b85, searchdata_format_version
 
@@ -1466,6 +1467,7 @@ def parse_desc_internal(state: State, element: ET.Element, immediate_parent: ET.
                        ('.xml-jinja', 'xml+jinja'),
                        ('.html-jinja', 'html+jinja'),
                        ('.jinja', 'jinja'),
+                       ('.plaintext', 'text'),
                        ('.ansi', ansilexer.AnsiLexer)]
             for key, v in mapping:
                 if not filename.endswith(key): continue
@@ -1481,6 +1483,10 @@ def parse_desc_internal(state: State, element: ET.Element, immediate_parent: ET.
                 # Put some bogus prefix to the filename in case it is just
                 # `.ext`
                 lexer = find_lexer_class_for_filename("code" + filename)
+                # markdown code fences have a language name, which isn't always an extension
+                if not lexer and filename.startswith('.'):
+                    try: lexer = find_lexer_class_by_name(filename[1:])
+                    except ClassNotFound: pass
                 if not lexer:
                     logging.warning("{}: unrecognized language of {} in <programlisting>, highlighting disabled".format(state.current, filename))
                     lexer = TextLexer()

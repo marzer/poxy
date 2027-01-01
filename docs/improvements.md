@@ -76,6 +76,7 @@ see [`implementation_headers`](configuration.md#implementation_headers).
 - A [sidebar](configuration.md#sidebar) lists every page, module, namespace, class and concept. On a narrow screen it
   is behind a menu button.
 - On wide screens the table of contents floats beside the page and highlights the section you are reading.
+- When the title of the page scrolls out of view, the header shows it beside the logo.
 - A preview with the signature and brief of a symbol opens when you hover over a link to the symbol.
 - Search results can be filtered by kind, and have the same preview. `Ctrl+K` or `/` opens the search.
 - Code blocks have a copy button.

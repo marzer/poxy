@@ -79,6 +79,9 @@ _ROOT_LINK = re.compile(
     r'(?=/|\.[^/#\s)>]*(?:[\s)>]|$))'
     r'(?!\S*\.(?i:md|markdown)(?:[\s)>]|$))'
 )
+LINK_DEFINITION = re.compile(r'(?m)^ {0,3}\[(?P<label>[^\]\n]+)\]:[ \t]*<?(?P<uri>[^\s>]+)')
+_LINK_BEFORE_BRACKET = re.compile(r'(?<![\]\\!])\[(?P<label>[^\[\]]+)\](?=(?:[ \t]+|[ \t]*\n[ \t]*)[\[(])')
+_PROFILE_LINK = re.compile(r'(?i)(?<=\[)@(?=(?P<user>[\w-]+)\]\(<?[^\s()<>]+/@?(?P=user)/?>?\))')
 # deliberately excludes '_': it is not intra-word emphasis, and eating it would mangle the C++
 # identifiers that turn up in headings constantly ('my_function' -> 'myfunction')
 _MD_MARKUP = re.compile(r'[*`~]+')
@@ -443,6 +446,28 @@ def protect_links(text: str) -> str:
     return sub_outside_code(_ROOT_LINK, lambda m: m[0] if m[r'image'] else m[0] + SENTINEL_LINK, text)
 
 
+def normalize_link_label(label: str) -> str:
+    return ' '.join(label.split()).lower()
+
+
+def split_adjacent_links(text: str) -> str:
+    """Changes '[a] [b]' and '[a] (b)' to '[a][a] [b]' and '[a][a] (b)' if there is a definition of [a]. Doxygen
+    ignores the space, and reads the brackets as the destination of the link."""
+    labels = {normalize_link_label(m[r'label']) for m in LINK_DEFINITION.finditer(text)}
+    if not labels:
+        return text
+
+    def split(m) -> str:
+        return rf'{m[0]}[{m[r"label"]}]' if normalize_link_label(m[r'label']) in labels else m[0]
+
+    return sub_outside_code(_LINK_BEFORE_BRACKET, split, text)
+
+
+def protect_profile_links(text: str) -> str:
+    """Hides the '@' of a link like '[@user](https://github.com/user)', because doxygen reads it as a command."""
+    return sub_outside_code(_PROFILE_LINK, SENTINEL_AT, text)
+
+
 def preprocess(text: str, prefix: str = '', *, has_title: bool = True, has_toc: bool = False) -> str:
     """Applies all of the markdown passes.
 
@@ -450,7 +475,8 @@ def preprocess(text: str, prefix: str = '', *, has_title: bool = True, has_toc: 
     table of contents from elsewhere."""
     # labelling runs before the sentinels go in, so slugs come from the real heading text
     text = label_headings(setext_to_atx(text), prefix, skip_title=has_title)
-    text = protect_links(protect_entities(resolve_heading_links(text)))
+    text = protect_profile_links(split_adjacent_links(resolve_heading_links(text)))
+    text = protect_links(protect_entities(text))
     if not has_toc:
         text = normalize_toc_directives(text)
     return strip_handrolled_toc(text, has_title=has_title, has_toc=has_toc)

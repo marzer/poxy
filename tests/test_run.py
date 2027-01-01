@@ -11,11 +11,13 @@ runs doxygen or m.css.
 import json
 import subprocess
 import sys
+import typing
+from types import SimpleNamespace
 
 import pytest
 from utils import make_context
 
-from poxy.run import extract_warnings, run_post_build_commands, run_program
+from poxy.run import extract_warnings, run_post_build_commands, run_program, write_redirects
 from poxy.utils import Error, WarningTreatedAsError
 
 
@@ -178,3 +180,25 @@ def test_allow_failure_is_an_error_if_warnings_are_errors(tmp_path):
     context = post_build(tmp_path, command, options='allow_failure = true', treat_warnings_as_errors=True)
     with pytest.raises(WarningTreatedAsError, match='post-build command failed'):
         run_post_build_commands(context)
+
+
+@pytest.mark.parametrize(
+    'old,new,message',
+    [
+        ('old.html', 'missing.html#a', '"old.html" would redirect to a missing missing.html'),
+        ('a.html', 'b.html', '"a.html" would overwrite'),
+        ('missing.html#a', 'b.html', 'there is no page for "missing.html#a"'),
+    ],
+)
+def test_a_redirect_that_cannot_work_is_an_error(tmp_path, old, new, message):
+    for page in ('a.html', 'b.html'):
+        (tmp_path / page).touch()
+    context = typing.cast(typing.Any, SimpleNamespace(html_dir=tmp_path, redirects={old: new}))
+    with pytest.raises(Error, match=f'^redirects: {message}'):
+        write_redirects(context)
+
+
+def test_a_redirect_can_go_to_another_website(tmp_path):
+    context = typing.cast(typing.Any, SimpleNamespace(html_dir=tmp_path, redirects={'a.html': 'https://b.test/'}))
+    write_redirects(context)
+    assert 'url=https://b.test/"' in (tmp_path / 'a.html').read_text(encoding='utf-8')

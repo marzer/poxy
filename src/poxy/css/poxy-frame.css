@@ -113,12 +113,15 @@ body > header > nav a:hover {
 	text-decoration: none !important;
 }
 
-body > header > nav .m-row > #m-navbar-brand {
+body > header > nav .m-row > :is(#m-navbar-brand, #poxy-brand) {
 	flex: 1 1 0;
 	min-width: 0;
+}
+body > header > nav .m-row :is(#m-navbar-brand, #poxy-header-title) {
 	padding: 0;
 	overflow: hidden;
 	color: var(--poxy-strong-text-color);
+	font-weight: var(--heading-font-weight);
 	/* sizes in whole pixels, because the browser rounds the baseline of each font separately */
 	font-size: 19px;
 	line-height: 28px;
@@ -126,9 +129,10 @@ body > header > nav .m-row > #m-navbar-brand {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
-body > header > nav #m-navbar-brand .m-thin {
+body > header > nav :is(#m-navbar-brand, #poxy-header-title) .m-thin {
 	margin-left: 0.6em;
 	color: var(--dim-color);
+	font-weight: 400;
 	font-size: 16px;
 	letter-spacing: 0;
 }
@@ -140,6 +144,67 @@ body > header > nav #m-navbar-brand a img {
 	height: 1.6rem;
 	margin-right: 0.6rem;
 	vertical-align: -25%;
+}
+
+/* the title of the page rolls in over the project name. the logo stays in place */
+#poxy-brand {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	align-items: baseline;
+}
+#poxy-brand > * {
+	grid-area: 1 / 1;
+}
+#poxy-brand > #m-navbar-brand > :is(.poxy-brand-name, .m-thin) {
+	position: relative; /* a transform has no effect on inline text */
+	top: 0;
+	transition:
+		top 0.25s ease-out,
+		opacity 0.25s ease-out;
+}
+#poxy-brand.poxy-title-shown > #m-navbar-brand {
+	text-overflow: clip;
+}
+#poxy-brand.poxy-title-shown > #m-navbar-brand > :is(.poxy-brand-name, .m-thin) {
+	top: -28px;
+	opacity: 0;
+}
+#poxy-header-title {
+	margin-right: 0.75rem;
+	visibility: hidden;
+	transition: visibility 0.25s;
+}
+#m-navbar-brand:has(svg, img) + #poxy-header-title {
+	margin-left: 2.2rem;
+}
+#poxy-header-title > span {
+	display: flex;
+	flex-flow: row-reverse wrap;
+	justify-content: flex-end;
+	align-items: baseline; /* an empty breadcrumb must not change the baseline of the title */
+	height: 28px;
+	white-space: pre;
+	opacity: 0;
+	transform: translateY(28px);
+	transition:
+		transform 0.25s ease-out,
+		opacity 0.25s ease-out;
+}
+.poxy-title-shown > #poxy-header-title {
+	visibility: visible;
+}
+.poxy-title-shown > #poxy-header-title > span {
+	opacity: 1;
+	transform: none;
+}
+#poxy-header-title > span > span {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+#poxy-header-title > span > .m-breadcrumb {
+	order: 1; /* it wraps out of view if there is no room for it */
+	color: var(--dim-color);
+	font-weight: 400;
 }
 
 body > header > nav #m-navbar-collapse {
@@ -202,7 +267,7 @@ a.m-doc-search-icon:is(:hover, :focus-visible) svg {
 	body > header > nav > .m-container > .m-row {
 		flex-wrap: nowrap;
 	}
-	body > header > nav .m-row > #m-navbar-brand {
+	body > header > nav .m-row > :is(#m-navbar-brand, #poxy-brand) {
 		min-width: 6rem;
 	}
 	body > header > nav #m-navbar-collapse > .m-row,
@@ -263,7 +328,7 @@ a.m-doc-search-icon:is(:hover, :focus-visible) svg {
 	}
 }
 @media screen and (min-width: 1000px) and (max-width: 1299.98px) {
-	body > header > nav #m-navbar-brand .m-thin {
+	body > header > nav :is(#m-navbar-brand, #poxy-header-title) .m-thin {
 		display: none;
 	}
 }
@@ -691,7 +756,7 @@ body > footer > nav .m-row > .m-col-l-10 {
 	body > main {
 		padding-top: 0.75rem;
 	}
-	body > header > nav #m-navbar-brand .m-thin {
+	body > header > nav :is(#m-navbar-brand, #poxy-header-title) .m-thin {
 		display: none;
 	}
 	.poxy-search-label,

@@ -69,6 +69,7 @@ class Context:
             Optional(r'author'): Stripped(str),
             Optional(r'autolinks'): {str: str},
             Optional(r'badges'): {str: ValueOrArray(str, length=2)},
+            Optional(r'banner'): Stripped(str),
             Optional(r'blog'): Blog.schema,
             Optional(r'changelog'): OneOf(str, bool),
             Optional(r'main_page'): OneOf(str, bool),
@@ -112,6 +113,7 @@ class Context:
             },
             Optional(r'post'): PostBuild.schema,
             Optional(r'private_repo'): bool,
+            Optional(r'redirects'): {str: Stripped(str)},
             Optional(r'robots'): bool,
             Optional(r'scripts'): ValueOrArray(str),
             Optional(r'show_includes'): bool,
@@ -239,7 +241,9 @@ class Context:
         self.compounds: dict = dict()
         self.compound_pages = dict()
         self.compound_kinds = set()
+        self.subpages: dict = {}  # file name of a page -> file names of its subpages
         self.old_anchors: dict = {}
+        self.has_main_page_badges = False
         self.has_macros = False
 
         # initial warning state; overwritten after the config is read.
@@ -448,6 +452,10 @@ class Context:
         self.logo = self.__find_file(r'logo', config[r'logo']) if config.get(r'logo') else None
         self.verbose_value(r'Context.logo', self.logo)
 
+        banner = config.get(r'banner', '')
+        self.banner = banner if not banner or is_uri(banner) else self.__add_extra_file(r'banner', banner).name
+        self.verbose_value(r'Context.banner', self.banner)
+
         # favicon (M_FAVICON)
         default_favicon = r'favicon.ico' if Path(self.input_dir, r'favicon.ico').is_file() else r''
         favicon = config.get(r'favicon', default_favicon)
@@ -576,8 +584,15 @@ class Context:
             self.extra_files[output_name] = path
         self.verbose_value(r'Context.extra_files', self.extra_files)
 
+    def add_page_image(self, option: str, path: Path) -> str:
+        """Adds an image to the output, and returns the path of it there."""
+        if self.extra_files.setdefault(path.name, path) != path:
+            raise Error(rf'{option}: {path} has the same name as {self.extra_files[path.name]}')
+        return path.name
+
     def __read_pages(self, config):
         self.source_excludes = set()
+        self.temp_page_sources = {}  # temporary copy -> original
         self.changelog = self.__read_page(
             config, r'changelog', (r'CHANGELOG', r'CHANGES', r'HISTORY'), temp_name=r'poxy_changelog.dox'
         )
@@ -602,6 +617,7 @@ class Context:
             self.source_excludes.add(page)
             temp_path = Path(self.temp_pages_dir, temp_name)
             copy_file(page, temp_path, logger=self.verbose_logger)
+            self.temp_page_sources[temp_path] = page
             page = temp_path
         self.verbose_value(rf'Context.{option}', page)
         return page
@@ -954,6 +970,11 @@ class Context:
             self.warning(r'sitemap: requires site_url to be set; no sitemap will be generated', fatal=False)
             self.sitemap = False
         self.verbose_value(r'Context.sitemap', self.sitemap)
+
+        self.redirects = self.__option(config, r'redirects', {})
+        for old in self.redirects:
+            if not re.fullmatch(r'[^\s/?#]+\.html(?:#\S+)?', old):
+                raise Error(rf"redirects: expected 'page.html' or 'page.html#anchor', got {old!r}")
 
         # inline namespaces for old versions of doxygen
         self.inline_namespaces = {*Defaults.inline_namespaces, *read_strings(config, r'inline_namespaces')}

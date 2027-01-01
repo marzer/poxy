@@ -915,14 +915,15 @@ a.m-doc-search-icon:focus svg,a.m-doc-search-icon:hover svg,a.m-doc-search-icon:
 .m-doc-search input[type="search"]::-webkit-search-decoration,.m-doc-search input[type="search"]::-webkit-search-cancel-button,.m-doc-search input[type="search"]::-webkit-search-results-button,.m-doc-search input[type="search"]::-webkit-search-results-decoration{display: none}
 /*==== poxy-overrides.css ============================================================================================*/
 main article{overflow-wrap: break-word}
-main article a{text-decoration-color: color-mix(in oklab,currentColor 40%,transparent);text-decoration-thickness: 1px;text-underline-offset: 0.2em}
+main article a:any-link{text-decoration-color: color-mix(in oklab,currentColor 40%,transparent);text-decoration-thickness: 1px;text-underline-offset: 0.2em}
 main article a:hover{text-decoration-color: currentColor}
 main article :is(p,li:not(ul.m-doc li),dl.m-doc dd,ul.m-doc li>span.m-doc) a.m-doc,main article :is(p,li:not(ul.m-doc li),dl.m-doc dd,ul.m-doc li>span.m-doc) a.m-doc-external{text-decoration-line: underline}
 a.poxy-external{font-weight: normal}
 a.poxy-named-requirement{font-style: italic}
-pre.m-code a,pre.m-console a{font-weight: inherit !important;color: inherit !important}
-pre.m-code a:not(:hover),pre.m-console a:not(:hover){text-decoration: none}
-pre.m-doc-definition a:not(:hover){text-decoration: underline;text-decoration-color: color-mix(in oklab,currentColor 50%,transparent)}
+:is(pre,code,.m-doc-include) a,a:has(>code){font-weight: inherit !important}
+pre.m-code a,pre.m-console a{color: inherit !important}
+pre.m-code a:not(:hover),pre.m-console a:not(:hover){text-decoration-line: none}
+pre.m-doc-definition a:not(:hover){text-decoration-line: underline}
 main article h1,main article h2,main article h3,main article h4,main article h5,main article h6{line-height: 1.3}
 main article h1{margin-top: 0;font-size: 2.1rem;letter-spacing: -0.02em;overflow-wrap: anywhere}
 main article h2{font-size: 1.5rem;letter-spacing: -0.01em}
@@ -994,7 +995,7 @@ article section.m-doc-details:target>div{border-color: var(--poxy-accent-color);
 article section:target>:is(.m-code,.m-console,.m-note,.m-block),article section:target :is(section,.m-container-inflate)>:is(.m-code,.m-console,.m-note,.m-block){border-color: var(--poxy-accent-color) !important}
 ul.m-doc{margin-left: 0.4rem;padding-left: 1.1rem;border-left-color: var(--poxy-border-color)}
 ul.m-doc li,ul.m-doc li.m-doc-expansible,ul.m-doc li.m-doc-collapsible{margin: 0.15rem 0;padding-left: 0;text-indent: 0}
-ul.m-doc li.m-doc-expansible>ul.m-doc,ul.m-doc li.m-doc-collapsible>ul.m-doc{margin-left: -0.7rem;padding-left: 1.6rem}
+ul.m-doc li.m-doc-expansible>ul.m-doc,ul.m-doc li.m-doc-collapsible>ul.m-doc,ul.m-doc li>ul.m-doc{margin-left: -0.7rem;padding-left: 1.6rem}
 ul.m-doc li:is(.m-doc-expansible,.m-doc-collapsible)>a:first-child::before,#poxy-sidebar li>button::before,#poxy-toc h3>button::after{content: "";width: 0.35rem;height: 0.35rem;border: solid currentColor;border-width: 0 1.5px 1.5px 0;transform: rotate(-45deg);transition: transform 0.12s}
 ul.m-doc li.m-doc-collapsible>a:first-child::before,#poxy-sidebar li>button[aria-expanded="true"]::before,#poxy-toc h3>button[aria-expanded="true"]::after{transform: rotate(45deg)}
 ul.m-doc li:is(.m-doc-expansible,.m-doc-collapsible)>a:first-child::before{margin: 0 0.65rem 0.15rem -1rem;border-color: var(--dim-color);background: none}
@@ -1057,9 +1058,22 @@ body>header>nav .m-row::after{display: none}
 body>header>nav .m-row>[class*="m-col-"]{float: none;left: 0;width: auto;padding: 0}
 body>header>nav a{line-height: 1.5rem}
 body>header>nav a,body>header>nav a:hover{text-decoration: none !important}
-body>header>nav .m-row>#m-navbar-brand{flex: 1 1 0;min-width: 0;padding: 0;overflow: hidden;color: var(--poxy-strong-text-color);font-size: 19px;line-height: 28px;letter-spacing: -0.01em;text-overflow: ellipsis;white-space: nowrap}
-body>header>nav #m-navbar-brand .m-thin{margin-left: 0.6em;color: var(--dim-color);font-size: 16px;letter-spacing: 0}
+body>header>nav .m-row>:is(#m-navbar-brand,#poxy-brand){flex: 1 1 0;min-width: 0}
+body>header>nav .m-row :is(#m-navbar-brand,#poxy-header-title){padding: 0;overflow: hidden;color: var(--poxy-strong-text-color);font-weight: var(--heading-font-weight);font-size: 19px;line-height: 28px;letter-spacing: -0.01em;text-overflow: ellipsis;white-space: nowrap}
+body>header>nav :is(#m-navbar-brand,#poxy-header-title) .m-thin{margin-left: 0.6em;color: var(--dim-color);font-weight: 400;font-size: 16px;letter-spacing: 0}
 body>header>nav a#m-navbar-brand svg,body>header>nav a#m-navbar-brand img,body>header>nav #m-navbar-brand a svg,body>header>nav #m-navbar-brand a img{width: 1.6rem;height: 1.6rem;margin-right: 0.6rem;vertical-align: -25%}
+#poxy-brand{display: grid;grid-template-columns: minmax(0,1fr);align-items: baseline}
+#poxy-brand>*{grid-area: 1 / 1}
+#poxy-brand>#m-navbar-brand>:is(.poxy-brand-name,.m-thin){position: relative;top: 0;transition: top 0.25s ease-out,opacity 0.25s ease-out}
+#poxy-brand.poxy-title-shown>#m-navbar-brand{text-overflow: clip}
+#poxy-brand.poxy-title-shown>#m-navbar-brand>:is(.poxy-brand-name,.m-thin){top: -28px;opacity: 0}
+#poxy-header-title{margin-right: 0.75rem;visibility: hidden;transition: visibility 0.25s}
+#m-navbar-brand:has(svg,img) + #poxy-header-title{margin-left: 2.2rem}
+#poxy-header-title>span{display: flex;flex-flow: row-reverse wrap;justify-content: flex-end;align-items: baseline;height: 28px;white-space: pre;opacity: 0;transform: translateY(28px);transition: transform 0.25s ease-out,opacity 0.25s ease-out}
+.poxy-title-shown>#poxy-header-title{visibility: visible}
+.poxy-title-shown>#poxy-header-title>span{opacity: 1;transform: none}
+#poxy-header-title>span>span{overflow: hidden;text-overflow: ellipsis}
+#poxy-header-title>span>.m-breadcrumb{order: 1;color: var(--dim-color);font-weight: 400}
 body>header>nav #m-navbar-collapse{padding-bottom: 0}
 body>header>nav #m-navbar-collapse li,body>header>nav #m-navbar-collapse li a{margin: 0;border: none}
 body>header>nav #m-navbar-collapse li a{padding: 0.35rem 0.75rem;border-radius: var(--border-radius);font-size: 0.95rem;line-height: 1.5rem}
@@ -1072,7 +1086,7 @@ a.m-doc-search-icon:is(:hover,:focus-visible) svg{fill: currentColor}
 #navigation .m-hide-m a.m-doc-search-icon{display: block;padding: 0.5rem 0}
 #navigation .m-hide-m a.m-doc-search-icon svg{display: block;width: 1.35rem;height: 1.35rem !important}
 @media screen and (min-width: 768px){body>header>nav>.m-container>.m-row{flex-wrap: nowrap}
-body>header>nav .m-row>#m-navbar-brand{min-width: 6rem}
+body>header>nav .m-row>:is(#m-navbar-brand,#poxy-brand){min-width: 6rem}
 body>header>nav #m-navbar-collapse>.m-row,body>header>nav #m-navbar-collapse>.m-row>ol{display: flex;align-items: center;gap: 0.15rem;margin: 0}
 body>header>nav #m-navbar-collapse>.m-row>ol{flex-wrap: wrap}
 body>header>nav #m-navbar-collapse a.m-doc-search-icon{display: flex;align-items: center;gap: 0.6rem;margin-left: 0.5rem;padding: 0.25rem 0.5rem 0.25rem 0.75rem;border: 1px solid var(--poxy-border-color);background-color: var(--poxy-surface-1)}
@@ -1084,7 +1098,7 @@ body>header>nav #m-navbar-collapse ol ol a{width: 100%}}
 @media screen and (min-width: 768px) and (max-width: 1299.98px){body>header>nav #m-navbar-collapse li a{padding-right: 0.4rem;padding-left: 0.4rem}
 .poxy-search-label{min-width: 0}
 #navigation kbd{display: none}}
-@media screen and (min-width: 1000px) and (max-width: 1299.98px){body>header>nav #m-navbar-brand .m-thin{display: none}}
+@media screen and (min-width: 1000px) and (max-width: 1299.98px){body>header>nav :is(#m-navbar-brand,#poxy-header-title) .m-thin{display: none}}
 @media screen and (max-width: 767.98px){body>header>nav #m-navbar-collapse{width: 100%;padding-bottom: 1rem}
 body>header>nav #m-navbar-collapse>.m-row{display: flex;margin: 0}
 body>header>nav #m-navbar-collapse ol{flex: 1;padding: 0}}
@@ -1164,7 +1178,7 @@ article nav#poxy-toc.m-block{position: fixed;top: calc(var(--poxy-header-height)
 @media screen and (max-width: 767.98px){body>header>nav>.m-container{padding: 0 1rem}
 :root{--poxy-article-padding: 1rem}
 body>main{padding-top: 0.75rem}
-body>header>nav #m-navbar-brand .m-thin{display: none}
+body>header>nav :is(#m-navbar-brand,#poxy-header-title) .m-thin{display: none}
 .poxy-search-label,#navigation kbd{display: none}
 main article .m-container-inflatable>.m-row>[class*="m-col-"]>pre,main article .m-container-inflatable>.m-row>[class*="m-col-"] section>pre{border-right: none;border-left: none;border-radius: 0}}
 .poxy-not-found{max-width: 40rem;margin: 0 auto;padding: 20vh 2rem}

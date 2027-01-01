@@ -351,6 +351,9 @@ def normalize_compounds(context: Context, documents: Documents):
             register_compound(context, id=id, kind=kind, name=name, title=title)
         elif not context.compounds[id][r'title']:
             context.compounds[id][r'title'] = title
+        subpages = {rf'{ref.get("refid")}.html' for ref in compounddef.findall(r'innerpage')}
+        if subpages:
+            context.subpages[context.compounds[id][r'filename']] = subpages
 
         normalize_compound(compounddef, kind, name, type_ids_by_name, type_names_by_id)
 

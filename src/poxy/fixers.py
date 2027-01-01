@@ -8,6 +8,7 @@
 """
 
 import html
+import json
 import typing
 from typing import Union
 
@@ -386,6 +387,33 @@ class StripIncludes(HTMLFixer):
                 anchor.string = rf'<{include}>'
 
 
+class SubpageLists(HTMLFixer):
+    '''
+    Gives a list of links to the subpages of a page the same style as the index pages.
+    '''
+
+    def __call__(self, context: Context, doc: soup.HTMLDocument, path: Path):
+        subpages = context.subpages.get(path.name)
+        if not subpages or doc.article is None:
+            return
+        for ul in soup.find_tags(doc.article, r'ul'):
+            if self.__is_subpage_list(ul, subpages):
+                soup.add_class(ul, r'm-doc')
+
+    @classmethod
+    def __is_subpage_list(cls, ul: Tag, subpages: set) -> bool:
+        for li in ul.find_all(r'li', recursive=False):
+            if not isinstance(li, Tag):
+                continue
+            nodes = [node for node in li.contents if str(node).strip()]
+            if not nodes or not isinstance(nodes[0], Tag) or nodes[0].get(r'href') not in subpages:
+                return False
+            for nested in nodes[1:]:
+                if not isinstance(nested, Tag) or nested.name != r'ul' or not cls.__is_subpage_list(nested, subpages):
+                    return False
+        return True
+
+
 class BlogPosts(HTMLFixer):
     '''
     Adds the date/tag byline to blog post pages, and rewrites the post lists on the blog index and
@@ -541,9 +569,22 @@ class Canonical(HTMLFixer):
             doc.new_tag(r'meta', parent=doc.head, attrs={r'property': r'og:url', r'content': url})
 
 
+class Redirects(HTMLFixer):
+    '''
+    Adds the script that handles the anchors in the 'redirects' option. A server never sees the anchor of a url.
+    '''
+
+    def __call__(self, context: Context, doc: soup.HTMLDocument, path: Path):
+        prefix = rf'{path.name}#'
+        targets = {old[len(prefix) :]: new for old, new in context.redirects.items() if old.startswith(prefix)}
+        if targets and doc.head is not None:
+            targets = json.dumps(targets).replace(r'<', r'\u003c')
+            doc.new_tag(r'script', parent=doc.head, string=rf'redirect_old_anchors({targets});')
+
+
 class Banner(HTMLFixer):
     '''
-    Makes the first image on index.html a 'banner'
+    Replaces the title of index.html with the 'banner' option, or with the first image on the page
     '''
 
     def __call__(self, context: Context, doc: soup.HTMLDocument, path: Path):
@@ -552,21 +593,30 @@ class Banner(HTMLFixer):
         parent = doc.article_content
 
         h1 = parent.find('h1', recursive=False)
-        banner = parent.find('img', recursive=False)
-        if not isinstance(banner, Tag) or not isinstance(h1, Tag) or r'src' not in banner.attrs or not banner[r'src']:
+        if not isinstance(h1, Tag):
             return
+        header = h1
+        assert doc.body is not None
 
         # ensure it's the first image in the page, before any subsections or headings
-        for sibling_tag in ('section', 'h2', 'h3', 'h4', 'h5', 'h6'):
-            sibling = banner.find_previous_sibling(sibling_tag)
-            if sibling is not None:
-                return
+        banner = parent.find('img', recursive=False)
+        if (
+            not isinstance(banner, Tag)
+            or not banner.get(r'src')
+            or banner.find_previous_sibling(['section', 'h2', 'h3', 'h4', 'h5', 'h6']) is not None
+        ):
+            banner = None
+        if context.banner:
+            banner = banner or doc.new_tag(r'img', class_=r'm-image', alt=context.name)
+            banner[r'src'] = context.banner
 
-        banner = banner.extract()
-        h1.replace_with(banner)
-        banner[r'id'] = r'poxy-main-banner'
-        assert doc.body is not None
-        soup.add_class(doc.body, r'poxy-has-main-banner')
+        if banner is not None:
+            header = banner.extract()
+            h1.replace_with(header)
+            header[r'id'] = r'poxy-main-banner'
+            soup.add_class(doc.body, r'poxy-has-main-banner')
+        elif not context.has_main_page_badges:
+            return
 
         if context.badges:
             soup.add_class(doc.body, r'poxy-has-badges')
@@ -576,7 +626,7 @@ class Banner(HTMLFixer):
             span_size = 2 if not span_size else span_size
             idx = 0
             span = None
-            parent = doc.new_tag(r'div', id=r'poxy-badges', after=banner)
+            parent = doc.new_tag(r'div', id=r'poxy-badges', after=header)
             for alt, src, href in context.badges:
                 if span is None or (idx % span_size) == 0:
                     span = doc.new_tag(r'span', parent=parent)
@@ -719,6 +769,15 @@ class CodeBlocks(HTMLFixer):
     def __spans(cls, code_block: Tag, classes) -> list[Tag]:
         return [span for span in soup.find_tags(code_block, r'span', classes) if span.string is not None]
 
+    @staticmethod
+    def __next_operator(span: Tag, text: str) -> typing.Optional[Tag]:
+        for sibling in span.next_siblings:
+            if not isinstance(sibling, Tag) or sibling.name != r'span':
+                continue
+            if sibling.string == text and soup.has_any_classes(sibling, r'o'):
+                return sibling
+        return None
+
     def __highlight(self, context: Context, code_block: Tag, recolour) -> bool:
         '''
         Makes one pass over a code block. Returns true if another one is necessary.
@@ -727,12 +786,12 @@ class CodeBlocks(HTMLFixer):
 
         # c-style multi-line comments (doxygen butchers them)
         mlc_open = next((s for s in self.__spans(code_block, r'o') if s.string == '/!*'), None)
-        while isinstance(mlc_open, Tag):
-            mlc_close = mlc_open.find_next_sibling('span', class_='o', string='*!/')
-            if not isinstance(mlc_close, Tag):
+        while mlc_open is not None:
+            mlc_close = self.__next_operator(mlc_open, '*!/')
+            if mlc_close is None:
                 break
             changed = True
-            next_open = mlc_close.find_next_sibling('span', class_='o', string='/!*')
+            next_open = self.__next_operator(mlc_close, '/!*')
 
             tags = []
             current = mlc_open
@@ -975,6 +1034,17 @@ class Links(HTMLFixer):
     __cppreference = re.compile(r'^\s*(?:https?[:]//)?(?:[a-z]+[.])?cppreference[.]com/.*$', re.I)
     __named_req = re.compile(r'^\s*(?:https?[:]//)?(?:[a-z]+[.])?cppreference[.]com/.+?/named_req/.+?$', re.I)
 
+    @staticmethod
+    def __own_page(context: Context, href: str, path: Path) -> str:
+        """The relative form of a link to a page of site_url. Blank if it is not one."""
+        if not context.site_url or not href.startswith(context.site_url):
+            return ''
+        m = re.fullmatch(r'(?:/([^/?#]*))?(#.*)?', href[len(context.site_url) :])
+        if not m:
+            return ''
+        page = m[1] or r'index.html'
+        return page + (m[2] or '') if (path.parent / page).is_file() else ''
+
     def __call__(self, context: Context, doc: soup.HTMLDocument, path: Path):
         assert doc.body is not None
         body = doc.body
@@ -995,6 +1065,14 @@ class Links(HTMLFixer):
             if 'href' not in anchor.attrs:
                 continue
             href = str(anchor['href'])
+
+            # a link to the published website has to work in a local build, and stay in the same version
+            own_page = self.__own_page(context, href, path)
+            if own_page:
+                href = own_page
+                anchor['href'] = href
+                if 'target' in anchor.attrs:
+                    del anchor['target']
 
             # make sure internal links to #ids on the same page don't get treated as external links
             # (some versions of doxygen did this with @ref)
@@ -1519,8 +1597,10 @@ def create_all() -> tuple[Union[HTMLFixer, PlainTextFixer], ...]:
         FixTOC(),  # html
         CodeBlocks(),  # html
         Banner(),  # html
+        SubpageLists(),  # html, before BlogPosts restyles its lists
         BlogPosts(),  # html
         Canonical(),  # html
+        Redirects(),  # html
         StripIncludes(),  # html
         AutoDocLinks(),  # html
         Links(),  # html

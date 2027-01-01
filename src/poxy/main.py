@@ -12,6 +12,7 @@ import datetime
 import itertools
 import subprocess
 import sys
+import webbrowser
 import zipfile
 from pathlib import Path
 
@@ -131,6 +132,21 @@ def bug_report(args: argparse.Namespace):
     )
 
 
+def open_in_browser(page: Path):
+    try:
+        webbrowser.get()  # raises an error if there is no browser
+        # webbrowser.open() can wait for the browser to exit, and lets it print to the terminal
+        subprocess.Popen(
+            [sys.executable, r'-I', r'-m', r'webbrowser', page.as_uri()],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+        )
+    except (webbrowser.Error, OSError) as exc:
+        raise Error(rf'could not open {page} in a browser: {exc}') from exc
+
+
 def main(invoker=True):
     """
     The entry point when the library is invoked as `poxy`.
@@ -203,6 +219,11 @@ def main(invoker=True):
     make_boolean_optional_arg(
         args, r'drafts', default=None, help=r'include blog posts marked as drafts (default: read from config)'
     )  #
+    args.add_argument(
+        r'--launch',
+        action=r'store_true',
+        help=r"open index.html in the default browser when finished",  #
+    )
     args.add_argument(
         r'--bug-report',
         action=r'store_true',
@@ -335,44 +356,49 @@ def main(invoker=True):
         bug_report(args)
         return
 
-    # --------------------------------------------------------------
-    # multi-version invocation
-    # --------------------------------------------------------------
-
-    if args.git_tags:
-        with ScopeTimer(r'All tasks', print_start=False, print_end=True):
-            git_tags.build_all_versions(args)
-        return
-
-    # --------------------------------------------------------------
-    # regular invocation
-    # --------------------------------------------------------------
+    if args.launch and not args.html:
+        raise Error(r'--launch needs HTML output')
 
     with ScopeTimer(r'All tasks', print_start=False, print_end=not args.worker):
-        run(
-            # named args:
-            config_path=args.config,
-            output_dir=args.output_dir,
-            output_html=args.html,
-            output_xml=args.xml,
-            threads=args.threads,
-            cleanup=not args.nocleanup,
-            verbose=args.verbose,
-            logger=True,  # stderr + stdout
-            html_include=args.ppinclude,
-            html_exclude=args.ppexclude,
-            treat_warnings_as_errors=args.werror,
-            theme=args.theme,
-            copy_assets=not args.noassets,
-            temp_dir=args.temp_dir,
-            copy_config_to=args.copy_config_to,
-            versions_in_navbar=args.versions_in_navbar,
-            drafts=args.drafts,
-            no_site_artefacts=args.no_site_artefacts,
-            keep_original_xml=args.keep_original_xml,
-            worker=args.worker,
-            post_build_only=args.post_build_only,
-        )
+        # --------------------------------------------------------------
+        # multi-version invocation
+        # --------------------------------------------------------------
+
+        if args.git_tags:
+            git_tags.build_all_versions(args)
+
+        # --------------------------------------------------------------
+        # regular invocation
+        # --------------------------------------------------------------
+
+        else:
+            run(
+                # named args:
+                config_path=args.config,
+                output_dir=args.output_dir,
+                output_html=args.html,
+                output_xml=args.xml,
+                threads=args.threads,
+                cleanup=not args.nocleanup,
+                verbose=args.verbose,
+                logger=True,  # stderr + stdout
+                html_include=args.ppinclude,
+                html_exclude=args.ppexclude,
+                treat_warnings_as_errors=args.werror,
+                theme=args.theme,
+                copy_assets=not args.noassets,
+                temp_dir=args.temp_dir,
+                copy_config_to=args.copy_config_to,
+                versions_in_navbar=args.versions_in_navbar,
+                drafts=args.drafts,
+                no_site_artefacts=args.no_site_artefacts,
+                keep_original_xml=args.keep_original_xml,
+                worker=args.worker,
+                post_build_only=args.post_build_only,
+            )
+
+    if args.launch:
+        open_in_browser(args.output_dir.resolve() / r'html' / r'index.html')
 
 
 _TOML_ESCAPES = {'\\': r'\\', '"': r'\"', '\b': r'\b', '\t': r'\t', '\n': r'\n', '\f': r'\f', '\r': r'\r'}

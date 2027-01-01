@@ -30,7 +30,7 @@ def article(content: str) -> soup.HTMLDocument:
 
 def run_fixer(fixer, content: str, path='page.html', **context_attrs) -> str:
     doc = article(content)
-    context = SimpleNamespace(**{"emoji": emoji.Database(), "old_anchors": {}, **context_attrs})
+    context = SimpleNamespace(**{"emoji": emoji.Database(), "old_anchors": {}, "site_url": "", **context_attrs})
     fixer(typing.cast(typing.Any, context), doc, Path(path))
     assert doc.article_content is not None
     return doc.article_content.decode_contents()
@@ -178,6 +178,18 @@ def compiled_context(*autolinks) -> Context:
     context.code_blocks = config.CodeBlocks({}, {})
     compile_regexes(context)
     return context
+
+
+def test_multi_line_comments_in_code_blocks_are_joined():
+    comment = '<span class="o">/!*</span> <span class="n">{}</span> <span class="o">*!/</span>'
+    code = '<pre class="m-code">{}<span class="o">*</span>{}<span class="o">/!*</span> <span class="n">c</span></pre>'
+    out = run_fixer(
+        fixers.CodeBlocks(),
+        code.format(comment.format('a'), comment.format('b')),
+        code_blocks=compiled_context().code_blocks,
+    )
+    joined = '<span class="cm">/* {} */</span>'
+    assert out == code.format(joined.format('a'), joined.format('b'))
 
 
 @pytest.mark.parametrize('namespace,name', [('glm', 'vec3'), ('foo', 'size_type'), ('foo', 'bar')])
@@ -490,3 +502,100 @@ def test_only_an_svg_that_is_not_injected_opens_in_the_lightbox(tmp_path, size, 
 )
 def test_an_arrow_outside_code_has_one_space_after_it(content, expected):
     assert run_fixer(fixers.ReturnTypes(), content) == expected
+
+
+@pytest.mark.parametrize(
+    'href,expected',
+    [
+        ('https://example.com/p/other.html', 'other.html'),
+        ('https://example.com/p/other.html#a', 'other.html#a'),
+        ('https://example.com/p/page.html#a', '#a'),
+        ('https://example.com/p', 'index.html'),
+        ('https://example.com/p/', 'index.html'),
+        ('https://example.com/p/#a', 'index.html#a'),
+        ('https://example.com/p/missing.html', None),
+        ('https://example.com/p/other.html?q', None),
+        ('https://example.com/p/dir/', None),
+        ('https://example.com/pp', None),
+        ('https://example.com/', None),
+    ],
+)
+def test_links_to_the_published_website_become_relative(tmp_path, href, expected):
+    for page in ('index.html', 'other.html', 'page.html'):
+        (tmp_path / page).touch()
+    (tmp_path / 'dir').mkdir()
+    out = run_fixer(
+        fixers.Links(),
+        f'<p id="a"><a href="{href}" target="_blank">x</a></p>',
+        tmp_path / 'page.html',
+        site_url='https://example.com/p',
+    )
+    attributes = f'href="{expected}"' if expected else f'class="poxy-external" href="{href}" target="_blank"'
+    assert out == f'<p id="a"><a {attributes}>x</a></p>'
+
+
+A, B, OTHER = (f'<a href="{name}.html">{name}</a>' for name in 'abo')
+
+
+@pytest.mark.parametrize(
+    'content,expected',
+    [
+        (f'<ul><li>{A}</li> <li> {B} </li></ul>', True),
+        (f'<ul><li>{A}<ul><li>{B}</li></ul></li></ul>', True),
+        (f'<ul><li>{A}</li><li>{OTHER}</li></ul>', False),
+        (f'<ul><li>{A} text</li><li>{B}</li></ul>', False),
+        (f'<ul><li>text {A}</li></ul>', False),
+        (f'<ul><li>{A} {B}</li></ul>', False),
+        (f'<ul><li>{A}</li><li></li></ul>', False),
+    ],
+)
+def test_only_a_list_of_subpages_has_the_style_of_an_index_page(content, expected):
+    out = run_fixer(fixers.SubpageLists(), content, 'p.html', subpages={'p.html': {'a.html', 'b.html'}})
+    assert out == (content.replace('<ul>', '<ul class="m-doc">') if expected else content)
+    assert run_fixer(fixers.SubpageLists(), content, 'q.html', subpages={'p.html': {'a.html', 'b.html'}}) == content
+
+
+@pytest.mark.parametrize('has_banner', [True, False])
+@pytest.mark.parametrize('has_main_page_badges', [True, False])
+def test_the_badges_are_below_the_banner_or_the_title(has_banner, has_main_page_badges):
+    out = run_fixer(
+        fixers.Banner(),
+        '<h1>x</h1><img src="a.png"/><p>y</p>' if has_banner else '<h1>x</h1><p>y</p>',
+        'index.html',
+        badges=(('b', 'b.svg', ''),),
+        has_main_page_badges=has_main_page_badges,
+        banner='',
+    )
+    header = '<img id="poxy-main-banner" src="a.png"/>' if has_banner else '<h1>x</h1>'
+    badges = '<div id="poxy-badges"><span><img alt="b" src="b.svg"/></span></div>'
+    assert out == header + (badges if has_banner or has_main_page_badges else '') + '<p>y</p>'
+
+
+@pytest.mark.parametrize(
+    'content,expected',
+    [
+        ('<h1>x</h1>', '<img alt="p" class="m-image" id="poxy-main-banner" src="b.svg"/>'),
+        ('<h1>x</h1><img alt="a" src="a.png"/>', '<img alt="a" id="poxy-main-banner" src="b.svg"/>'),
+        (
+            '<h1>x</h1><h2>y</h2><img src="a.png"/>',
+            '<img alt="p" class="m-image" id="poxy-main-banner" src="b.svg"/><h2>y</h2><img src="a.png"/>',
+        ),
+    ],
+)
+def test_the_banner_of_the_config_replaces_the_title_and_the_banner_of_the_page(content, expected):
+    assert run_fixer(fixers.Banner(), content, 'index.html', banner='b.svg', badges=(), name='p') == expected
+
+
+@pytest.mark.parametrize(
+    'page,expected',
+    [
+        ('a.html', '<script>redirect_old_anchors({"x": "b.html#\\u003c", "y": "c.html"});</script>'),
+        ('b.html', ''),
+        ('old.html', ''),
+    ],
+)
+def test_a_page_has_the_redirects_of_its_old_anchors(page, expected):
+    doc = soup.HTMLDocument('<html><head></head><body></body></html>')
+    redirects = {'a.html#x': 'b.html#<', 'a.html#y': 'c.html', 'old.html': 'a.html'}
+    fixers.Redirects()(typing.cast(typing.Any, SimpleNamespace(redirects=redirects)), doc, Path(page))
+    assert doc.head is not None and doc.head.decode_contents() == expected

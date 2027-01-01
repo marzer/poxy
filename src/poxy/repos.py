@@ -8,6 +8,7 @@ Functions and classes for working with various source control repositories.
 """
 
 import typing
+from urllib.parse import quote
 
 from .utils import *
 
@@ -50,6 +51,10 @@ class Repository:
 
     def make_pull_request_uri(self, key) -> str:
         raise NotImplementedError
+
+    def make_file_uri(self, path: Path, is_dir: bool) -> str:
+        """The page for a path that is relative to the root of the repository, on the default branch."""
+        return rf'{self.uri}{self.PAGES_PATH}/{"tree" if is_dir else "blob"}/HEAD/{quote(path.as_posix())}'
 
 
 # =======================================================================================================================

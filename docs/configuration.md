@@ -8,6 +8,7 @@ not the working directory.
 - [author]
 - [autolinks]
 - [badges]
+- [banner]
 - [blog]
     - [blog.enabled]
     - [blog.dir]
@@ -60,6 +61,7 @@ not the working directory.
 - [pages]
 - [post]
 - [private_repo]
+- [redirects]
 - [robots]
 - [scripts]
 - [show_includes]
@@ -193,6 +195,33 @@ A table containing `description` &rArr; `[ image, uri ]` mappings. `image` can b
 #### ℹ&#xFE0F; Notes:
 
 Add local images to [`extra_files`] too, so that they are copied to the output.
+
+Has no effect if there are badges at the top of the [`main_page`].
+
+<br><br> <!-- ====================================================================================================== -->
+
+## `banner`
+
+The image at the top of your main page.
+
+#### Schema:
+
+A `string` path to a local image, or a fully-qualified external link.
+
+#### Default:
+
+The first image on the page, if it is above the first heading.
+
+#### Example:
+
+```toml
+banner = 'images/banner.svg'
+```
+
+#### ℹ&#xFE0F; Notes:
+
+An SVG can use the text colour of the theme. GitHub has no equivalent, so this is useful when your [`main_page`] is
+a README with a PNG banner.
 
 <br><br> <!-- ====================================================================================================== -->
 
@@ -1187,6 +1216,25 @@ parent directories. It stops at the directory that contains `.git`. Files larger
 
 The file is assumed to be plain-text and will be parsed as markdown. No other formats are supported.
 
+Images at the top of the page become the banner and the badges. The first image is the banner, unless the image URL
+contains `badge` or `shields.io`. These badges replace the built-in ones and the ones in [`badges`].
+
+If you set [`github`] or [`gitlab`], relative links to files that are not part of the documentation
+(e.g. `./LICENSE`) go to the file in the repository.
+
+Full links to your documentation work on GitHub too. Set [`site_url`] and poxy makes them relative.
+
+Put `@cond` and `@endcond` in HTML comments to hide something that is only for GitHub:
+
+```md
+<!--! @cond GITHUB
+-->
+
+Read the [documentation](https://marzer.github.io/tomlplusplus/)!
+
+<!--! @endcond -->
+```
+
 #### Related Doxygen options:
 
 [USE_MDFILE_AS_MAINPAGE]
@@ -1426,6 +1474,25 @@ private_repo = false
 
 <br><br> <!-- ====================================================================================================== -->
 
+## `redirects`
+
+Keeps old links to your documentation working after you move something.
+
+#### Schema:
+
+A table of `old` &rArr; `new` mappings. `old` is the name of a page, or an anchor on a page that still exists.
+`new` is a page, an anchor or a URL.
+
+#### Example:
+
+```toml
+[redirects]
+'old_page.html'             = 'new_page.html'
+'index.html#old-section'    = 'guide.html#new-section'
+```
+
+<br><br> <!-- ====================================================================================================== -->
+
 ## `robots`
 
 Specifies whether search 'bots' and webcrawlers should interact with the generated HTML.
@@ -1539,6 +1606,8 @@ site_url = 'https://marzer.github.io/tomlplusplus'
 ```
 
 #### ℹ&#xFE0F; Notes:
+
+Links to pages under this URL become relative, so they work in a local build and stay in the same version.
 
 Poxy does not infer this from [github]. That guess is wrong for `<user>.github.io` repositories and for
 every custom domain, and unlike poxy's other guesses the result is baked into a published feed, where a
@@ -2024,6 +2093,7 @@ undocumented = false
 [author]: #author
 [autolinks]: #autolinks
 [badges]: #badges
+[banner]: #banner
 [blog]: #blog
 [blog.enabled]: #blogenabled
 [blog.dir]: #blogdir
@@ -2078,6 +2148,7 @@ undocumented = false
 [pages]: #pages
 [post]: #post
 [private_repo]: #private_repo
+[redirects]: #redirects
 [robots]: #robots
 [scripts]: #scripts
 [show_includes]: #show_includes

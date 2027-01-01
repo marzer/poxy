@@ -12,7 +12,8 @@
 main article {
 	overflow-wrap: break-word;
 }
-main article a {
+/* the pseudo-class is for the specificity: m.css resets the decoration of a.m-doc */
+main article a:any-link {
 	text-decoration-color: color-mix(in oklab, currentColor 40%, transparent);
 	text-decoration-thickness: 1px;
 	text-underline-offset: 0.2em;
@@ -30,18 +31,20 @@ a.poxy-external {
 a.poxy-named-requirement {
 	font-style: italic;
 }
+:is(pre, code, .m-doc-include) a,
+a:has(> code) {
+	font-weight: inherit !important;
+}
 pre.m-code a,
 pre.m-console a {
-	font-weight: inherit !important;
 	color: inherit !important;
 }
 pre.m-code a:not(:hover),
 pre.m-console a:not(:hover) {
-	text-decoration: none;
+	text-decoration-line: none;
 }
 pre.m-doc-definition a:not(:hover) {
-	text-decoration: underline;
-	text-decoration-color: color-mix(in oklab, currentColor 50%, transparent);
+	text-decoration-line: underline;
 }
 
 /* m.css leaves headings at the sizes of the browser, where h5 and h6 are smaller than the text */
@@ -425,7 +428,8 @@ ul.m-doc li.m-doc-collapsible {
 	text-indent: 0;
 }
 ul.m-doc li.m-doc-expansible > ul.m-doc,
-ul.m-doc li.m-doc-collapsible > ul.m-doc {
+ul.m-doc li.m-doc-collapsible > ul.m-doc,
+ul.m-doc li > ul.m-doc {
 	margin-left: -0.7rem;
 	padding-left: 1.6rem;
 }

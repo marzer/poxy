@@ -531,3 +531,40 @@ def test_the_encoding_of_the_filter_input(tmp_path, monkeypatch, capfdbinary, co
     path.write_bytes(content)
     warning = f'{path}:1: warning: the file is not valid utf-8\n' if has_warning else ''
     assert run_filter(capfdbinary, monkeypatch, str(path)) == (expected, warning)
+
+
+@pytest.mark.parametrize(
+    'text,expected',
+    [
+        ('[a] [b]', '[a][a] [b]'),
+        ('[a]\n[b]', '[a][a]\n[b]'),
+        ('[A] (c)', '[A][A] (c)'),
+        ('[a] [b] [a] [b]', '[a][a] [b][b] [a][a] [b]'),
+        ('[a]\n\n[b]', None),
+        ('[a] b', None),
+        ('[a][b] [a]', None),
+        ('[a](b) [a]', None),
+        ('![a] [b]', None),
+        ('[undefined] [b]', None),
+        ('`[a] [b]`', None),
+    ],
+)
+def test_adjacent_links_are_split(text, expected):
+    definitions = '\n\n[a]: https://example.com/a\n[b]: https://example.com/b\n'
+    assert mdfilter.split_adjacent_links(text + definitions) == (expected or text) + definitions
+
+
+@pytest.mark.parametrize(
+    'link,is_profile',
+    [
+        ('[@a-is](https://github.com/a-is)', True),
+        ('[@A-is](https://github.com/a-is/)', True),
+        ('[@a_b](<https://example.social/@a_b>)', True),
+        ('[@version](https://example.com/releases)', False),
+        ('[@ref a](https://github.com/a)', False),
+        ('`[@a-is](https://github.com/a-is)`', False),
+    ],
+)
+def test_the_at_sign_of_a_link_to_a_profile_is_hidden(link, is_profile):
+    expected = link.replace('[@', f'[{SENTINEL_AT}', 1) if is_profile else link
+    assert mdfilter.protect_profile_links(link) == expected

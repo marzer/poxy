@@ -2,6 +2,63 @@
 	This runs when the page has been parsed. Code that has to run before the first paint is in poxy.js.
 */
 
+/* ---- header ------------------------------------------------------------------------------------------------------ */
+
+// when the title of the page scrolls out of view, it replaces the project name
+function install_header_title()
+{
+	const header = document.querySelector('body > header');
+	const brand = document.getElementById('m-navbar-brand');
+	const h1 = document.querySelector('main article h1');
+	if (!brand || !h1 || get_page_name() === 'index.html')
+		return;
+
+	const matches = function(node, selector) { return node instanceof Element && node.matches(selector); };
+	const get_text = function(nodes)
+	{
+		return nodes.map(function(node) { return node.textContent; }).join('').replace(/\s+/g, ' ').trim();
+	};
+
+	// the divs are the template parameters and the #include
+	const nodes = Array.from(h1.childNodes).filter(function(node) { return !matches(node, 'div, .m-label, .m-thin'); });
+	const name_begin = nodes.findIndex(function(node) { return !matches(node, '.m-breadcrumb') && node.textContent.trim(); });
+	if (name_begin < 0)
+		return;
+	const name = get_text(nodes.slice(name_begin));
+	const scope = get_text(nodes).slice(0, -name.length);
+	const kind = h1.querySelector(':scope > .m-thin');
+
+	const title = make_element('a', {id: 'poxy-header-title', href: '#', title: 'Back to top'},
+		make_element('span', {},
+			make_element('span', {'class': 'm-breadcrumb'}, scope),
+			make_element('span', {}, name, make_element('span', {'class': 'm-thin'}, kind ? kind.textContent : ''))
+		)
+	);
+	const frame = make_element('div', {id: 'poxy-brand', 'class': brand.className}); // the classes of the grid
+	brand.removeAttribute('class');
+	brand.before(frame);
+	frame.append(brand, title);
+
+	Array.from(brand.childNodes).forEach(function(node)
+	{
+		if (node instanceof Text)
+			node.replaceWith(make_element('span', {'class': 'poxy-brand-name'}, node.data));
+	});
+
+	const name_range = document.createRange();
+	name_range.selectNode(nodes[name_begin]);
+	function update()
+	{
+		const scrolled_past = name_range.getBoundingClientRect().bottom <= header.getBoundingClientRect().bottom;
+		frame.classList.toggle('poxy-title-shown', scrolled_past && !brand.matches(':focus-visible'));
+	}
+	window.addEventListener('scroll', update);
+	window.addEventListener('resize', update);
+	brand.addEventListener('focus', update);
+	brand.addEventListener('blur', update);
+	update();
+}
+
 /* ---- table of contents ------------------------------------------------------------------------------------------- */
 
 // on a narrow screen the table of contents is above the text, and is collapsed until the reader opens it
@@ -672,6 +729,7 @@ install_mcss_search_shim();
 // false if the theme is 'custom': the page does not have poxy.css
 if (document.documentElement.classList.contains('poxy-js'))
 {
+	install_header_title();
 	install_search_results();
 	install_collapsible_toc();
 	install_copy_buttons();

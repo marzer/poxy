@@ -78,7 +78,7 @@ Poxy is a command-line application.
 ```
 usage: poxy [-h] [-v] [--html | --no-html] [--ppinclude <regex>] [--ppexclude <regex>]
             [--theme {auto,light,dark,custom}] [--threads N] [--version] [--xml | --no-xml]
-            [--werror | --no-werror] [--drafts | --no-drafts] [--bug-report] [--git-tags]
+            [--werror | --no-werror] [--drafts | --no-drafts] [--launch] [--bug-report] [--git-tags]
             [--squash-patches | --no-squash-patches] [--min-version <version>]
             [config]
 
@@ -109,6 +109,7 @@ options:
                         treat warnings as errors (default: read from config)
   --drafts, --no-drafts
                         include blog posts marked as drafts (default: read from config)
+  --launch              open index.html in the default browser when finished
   --bug-report          captures all output in a zip file for easier bug reporting.
   --git-tags            add git-tag-based semver version switcher to the generated HTML
   --squash-patches, --no-squash-patches
@@ -123,7 +124,7 @@ The basic three-step to using Poxy is similar to Doxygen:
 
 1. Create your `poxy.toml` (Poxy's answer to the `Doxyfile`)
 2. Invoke Poxy on it: `poxy path/to/poxy.toml` (or simply `poxy` if the cwd contains the config file)
-3. See your HTML documentation in `<cwd>/html`
+3. See your HTML documentation in `<cwd>/html` (or use `--launch` to open it automatically)
 
 If you give Poxy a directory, it looks for `poxy.toml` there, and then in the `docs`, `doc` and `doxygen`
 subdirectories.

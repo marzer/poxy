@@ -708,3 +708,9 @@ def test_deprecated_options_give_a_warning_that_is_never_an_error(tmp_path, conf
     warnings = [line for line in log if 'this option is deprecated' in line]
     assert len(warnings) == (option is not None)
     assert all(f'{option}: ' in line for line in warnings)
+
+
+@pytest.mark.parametrize('old', ['a', 'a/b.html', 'a.html#', 'https://example.com/a.html'])
+def test_a_redirect_from_something_that_is_not_a_page_is_an_error(tmp_path, old):
+    with pytest.raises(Error, match="^redirects: expected 'page.html' or 'page.html#anchor'"):
+        make_context(tmp_path, f"[redirects]\n'{old}' = 'b.html'\n")

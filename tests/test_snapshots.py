@@ -97,6 +97,29 @@ def test_werror_fails_on_an_unresolved_reference(tmp_path):
     assert run_poxy(*args, '--werror', check=False).returncode == 1
 
 
+def test_code_fences_with_language_names(tmp_path):
+    (tmp_path / 'README.md').write_text(
+        "# Fences\n\n```meson\nexecutable('a', 'b.c')\n```\n\n```plaintext\npip install a\n```\n"
+    )
+    (tmp_path / 'poxy.toml').write_text("name = 'Fences'\nmain_page = 'README.md'\n")
+    run_poxy(tmp_path, '--noassets', '--html', '--no-xml', '--werror')
+    page = bs4.BeautifulSoup((tmp_path / 'html' / 'index.html').read_text(encoding='utf-8'), 'html.parser')
+    meson, plaintext = page.select('article pre')
+    assert meson.span is not None and plaintext.span is None
+
+
+def test_a_list_of_subpages_has_the_style_of_an_index_page(tmp_path):
+    (tmp_path / 'pages.dox').write_text(
+        '/** @page a A\n\n- @subpage b\n- @subpage c\n\nText.\n\n- @ref b\n- @ref d */\n'
+        '/** @page b B\nB. */\n/** @page c C\nC. */\n/** @page d D\nD. */\n'
+    )
+    (tmp_path / 'poxy.toml').write_text("name = 'Subpages'\n[sources]\npaths = ['.']\npatterns = ['*.dox']\n")
+    run_poxy(tmp_path, '--noassets', '--html', '--no-xml', '--werror')
+    page = bs4.BeautifulSoup((tmp_path / 'html' / 'a.html').read_text(encoding='utf-8'), 'html.parser')
+    lists = {ul.get_text(' '): ul.get('class') for ul in page.select('article ul')}
+    assert lists == {'B C': ['m-doc'], 'B D': None}
+
+
 def test_pages_bundle_iframe_content(tmp_path):
     """The 'pages' feature bundles each page's content into html/<id>/ next to the generated page. The
     snapshot only diffs top-level pages, so assert the copied tree on disk here (a real build's iframes
@@ -213,8 +236,13 @@ def _site(tmp_path_factory):
         '| table |\n|---|\n| [g](/table) |\n\n    [code](/code)\n\n[ref]: /ref\n'
     )
     (work / 'blog' / '2026-01-16_secret.md').write_text('+++\ndraft = true\n+++\n\n# Secret\n\nUnreleased.\n')
+    (work / 'images').mkdir()
+    (work / 'images' / 'banner.png').write_bytes(b'')
     (work / 'README.md').write_text(
-        '# Site\n\nCaf&#xE9;e &#8212; `&#8212;` [other](/other/index.html)\n\n@python\n# comment\n@endpython\n',
+        '[![Site](images/banner.png)](https://example.com/)\n[![CI](https://example.com/badge.svg)](https://ci.test)\n'
+        '===\n\n[lists] [blog] by [@a-is](https://github.com/a-is)\n\n'
+        '[lists]: https://example.com/lists.html\n[blog]: https://example.com/#blog\n\n'
+        'Caf&#xE9;e &#8212; `&#8212;` [other](/other/index.html)\n\n@python\n# comment\n@endpython\n',
         encoding='utf-8',
     )
     (work / 'lists.md').write_text(
@@ -228,9 +256,32 @@ def _site(tmp_path_factory):
         "extra_files = ['verify.html']\n"
         "main_page = 'README.md'\n"
         "[sources]\nrecursive_paths = ['.']\nstrip_paths = ['.']\n"
+        "[redirects]\n'old.html' = 'lists.html'\n'index.html#old' = 'lists.html'\n"
     )
     run_poxy(work, '--noassets', '--html', '--no-xml')
     return work / 'html'
+
+
+def test_the_banner_badges_and_links_of_a_readme(_site):
+    page = bs4.BeautifulSoup((_site / 'index.html').read_text(encoding='utf-8'), 'html.parser')
+    article = page.article
+    assert article is not None and article.h1 is None
+    banner = article.select_one('#poxy-main-banner')
+    assert banner is not None and (banner['src'], banner['alt']) == ('banner.png', 'Site')
+    assert (_site / 'banner.png').is_file()
+    badges = article.select('#poxy-badges > span > a[href="https://ci.test"] > img')
+    assert [badge['src'] for badge in badges] == ['https://example.com/badge.svg']
+    links = {a.get_text(): a['href'] for a in article.select('p > a')}
+    assert (links['lists'], links['blog']) == ('lists.html', '#blog')
+    assert links['@a-is'] == 'https://github.com/a-is'
+
+
+def test_redirects(_site):
+    assert 'url=lists.html"' in (_site / 'old.html').read_text(encoding='utf-8')
+    script = '<script>redirect_old_anchors({"old": "lists.html"});</script>'
+    assert script in (_site / 'index.html').read_text(encoding='utf-8')
+    assert script not in (_site / 'lists.html').read_text(encoding='utf-8')
+    assert 'old.html' not in (_site / 'sitemap.xml').read_text(encoding='utf-8')
 
 
 def test_the_feed_link_works_on_every_page(_site):
